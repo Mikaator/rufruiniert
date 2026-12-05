@@ -1,4 +1,5 @@
 // Ruf Ruiniert – Handy-Client
+const APP_VERSION = '1.7'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +45,11 @@ function connect() {
     if (msg.type === 'state') {
       S = msg.state;
       offset = S.serverNow - Date.now();
+      const nb = $('#newver');
+      if (S.version && S.version !== APP_VERSION) {
+        nb.hidden = false;
+        nb.textContent = `Neue Version ${S.version} da – tippen zum Neuladen`;
+      } else nb.hidden = true;
       render();
     } else if (msg.type === 'error') {
       toast(msg.msg);
@@ -332,6 +338,7 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
         <div class="actions"><button class="btn pink" type="button" data-act="join">Beitreten</button></div>
       `}
     </form>
+    <p class="version">Version ${APP_VERSION}</p>
   </div>`;
 
   const form = $('#homeform');
@@ -428,6 +435,7 @@ const screens = {
         <li><b>Abstimmen.</b> Alle Beiträge werden enthüllt. Wer steht am schlimmsten da?</li>
         <li><b>Punkte.</b> 100 pro Stimme fürs Verdrehen, 20 Mitleidspunkte fürs Opfer, 150 für den Best Burn. Im Finale zählt alles doppelt.</li>
       </ol></details>
+      <p class="version">Version ${APP_VERSION}</p>
       ${host ? `<div class="actions">
         <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
         <button class="btn ghost danger" data-act="close">Raum schließen</button>

@@ -1,4 +1,5 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
+import { VERSION } from './version.js';
 import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEGORIES, QUESTIONS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
 
 export const MIN_PLAYERS = 3;
@@ -557,6 +558,7 @@ export class Game {
     const platform = this.platform ? PLATFORMS[this.platform] : null;
     const view = {
       code: this.code,
+      version: VERSION,
       phase: this.phase,
       round: this.round,
       totalRounds: TOTAL_ROUNDS,

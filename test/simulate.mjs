@@ -289,4 +289,14 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.players.length, 3);
   console.log('✓ Kurz weg: Host und Platz bleiben 90 Sek., Ersteller bekommt Host zurück');
 }
+// Versionen von Server und Handy-App müssen gleich sein
+{
+  const { VERSION } = await import('../src/version.js');
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(app.includes(`const APP_VERSION = '${VERSION}'`), 'APP_VERSION passt nicht zu src/version.js');
+  assert.ok(html.includes(`app.js?v=${VERSION}`) && html.includes(`style.css?v=${VERSION}`), 'Cache-Version in index.html passt nicht');
+  console.log(`✓ Version ${VERSION} überall gleich`);
+}
 console.log('Alles grün.');

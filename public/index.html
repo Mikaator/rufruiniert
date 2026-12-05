@@ -14,16 +14,17 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon.svg">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=1.7">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
   <div id="flash" aria-hidden="true"></div>
   <div id="edge" aria-hidden="true"></div>
   <div id="netbar" role="status" hidden>Verbindung wird wiederhergestellt …</div>
+  <button id="newver" hidden onclick="location.reload()"></button>
   <main id="app" aria-live="polite"></main>
   <div id="toast" role="alert"></div>
   <canvas id="confetti" aria-hidden="true"></canvas>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=1.7"></script>
 </body>
 </html>

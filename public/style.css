@@ -531,3 +531,8 @@ body.stage-dark .timer::before { background: var(--ink); }
 .seg button.on { background: var(--paper); color: var(--ink); border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
 .seg button.on span { color: #4b4880; }
 .seg button:disabled { cursor: default; }
+
+/* Versionsanzeige */
+.version { text-align: center; font-size: 12px; color: rgba(200,196,255,.6); margin: 4px 0 calc(10px + var(--safe-b)); font-variant-numeric: tabular-nums; }
+#newver { position: fixed; left: 50%; top: calc(var(--safe-t) + 10px); transform: translateX(-50%); z-index: 75; border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); font-weight: 800; font-size: 14px; padding: 8px 14px; border-radius: 99px; box-shadow: 0 4px 0 var(--ink); width: max-content; max-width: calc(100% - 24px); }
+#newver[hidden] { display: none; }
