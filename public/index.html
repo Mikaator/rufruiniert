@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#3423E8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="Partyspiel fürs Handy: Eure ehrlichen Antworten landen in einem neuen Kontext – und plötzlich steht ihr ziemlich blöd da.">
+  <title>Ruf Ruiniert</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%233423E8'/><text x='50' y='70' font-size='60' text-anchor='middle'>🙈</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+</head>
+<body>
+  <div id="flash" aria-hidden="true"></div>
+  <div id="netbar" role="status" hidden>Verbindung wird wiederhergestellt …</div>
+  <main id="app" aria-live="polite"></main>
+  <div id="toast" role="alert"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

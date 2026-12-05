@@ -1,0 +1,675 @@
+// Ruf Ruiniert – Handy-Client
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const store = {
+  get(k, s = localStorage) { try { return s.getItem(k); } catch { return null; } },
+  set(k, v, s = localStorage) { try { s.setItem(k, v); } catch { /* privat */ } },
+  del(k, s = localStorage) { try { s.removeItem(k); } catch { /* privat */ } },
+};
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+const myId = store.get('rr-id') || (() => { const id = newId(); store.set('rr-id', id); return id; })();
+
+const app = $('#app');
+const WS = window.__FakeWebSocket || WebSocket;
+
+let S = null;              // letzter Spielstand vom Server
+let session = null;        // { code, name, audience }
+let ws = null;
+let offset = 0;            // Serverzeit - lokale Zeit
+let screenKey = '';
+let retry = 0;
+let pingTimer = null;
+let fatal = false;
+let lastRevealKey = '';
+
+// ---------- Verbindung ----------
+function connect() {
+  if (!session) return;
+  fatal = false;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WS(`${proto}://${location.host}/ws/${session.code}`);
+  ws.onopen = () => {
+    retry = 0;
+    $('#netbar').hidden = true;
+    send({ t: 'hello', id: myId, name: session.name, audience: session.audience });
+    clearInterval(pingTimer);
+    pingTimer = setInterval(() => send({ t: 'ping' }), 20000);
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'state') {
+      S = msg.state;
+      offset = S.serverNow - Date.now();
+      render();
+    } else if (msg.type === 'error') {
+      toast(msg.msg);
+      if (msg.fatal) { fatal = true; leave(false); }
+    }
+  };
+  ws.onclose = () => {
+    clearInterval(pingTimer);
+    if (!session || fatal) return;
+    $('#netbar').hidden = false;
+    const wait = Math.min(8000, 400 * 2 ** retry++);
+    setTimeout(() => { if (session && (!ws || ws.readyState === 3)) connect(); }, wait);
+  };
+}
+
+function send(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+function startSession(code, name, audience) {
+  session = { code: code.toUpperCase(), name, audience };
+  store.set('rr-session', JSON.stringify(session), sessionStorage);
+  store.set('rr-name', name);
+  history.replaceState(null, '', `/?r=${session.code}`);
+  app.innerHTML = `<div class="home"><div class="wait"><div class="big">📡</div><h1>Verbinde mit ${esc(session.code)} …</h1></div></div>`;
+  connect();
+}
+
+function leave(clearUrl = true) {
+  session = null;
+  S = null;
+  screenKey = '';
+  store.del('rr-session', sessionStorage);
+  if (ws) { ws.onclose = null; try { ws.close(); } catch { /* egal */ } }
+  ws = null;
+  $('#netbar').hidden = true;
+  if (clearUrl) history.replaceState(null, '', '/');
+  renderHome();
+}
+
+// ---------- Hilfsbausteine ----------
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + ' Tsd.' : String(n);
+const av = (p, cls = 'av') => `<span class="${cls}" style="--c:${esc(p.color)}">${esc(p.avatar)}</span>`;
+const handle = (name) => '@' + String(name).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '') + (hash(name) % 90 + 10);
+const me = () => S.players.find((p) => p.id === S.you.id);
+const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* egal */ } };
+
+function photoHTML(photo) {
+  if (!photo) return '';
+  return `<div class="photo" style="--h:${hash(photo.d) % 360}"><span class="emo">${esc(photo.e)}</span><small>${esc(photo.d)}</small></div>`;
+}
+
+// Ein Beitrag im Stil der jeweiligen Plattform
+function postHTML(p, { mini = false, placeholder = '' } = {}) {
+  const v = p.victim;
+  const twist = p.twist ? esc(p.twist) : `<span class="ph">${esc(placeholder)}</span>`;
+  const tw = `<span class="tw">${twist}</span>`;
+  const h = hash(p.id || v.name);
+  const cls = `post pf-${p.platform}${mini ? ' mini' : ''}${!p.twist && placeholder ? ' placeholder' : ''}`;
+  const brand = (icon, name) => `<div class="brand"><span>${icon}</span>${name}</div>`;
+  const author = (sub) => `<div class="author">${av(v)}<div><b>${esc(v.name)}</b><span>${esc(sub)}</span></div></div>`;
+  const answer = `<p class="txt">${esc(p.answer)}</p>`;
+
+  if (p.censored) {
+    return `<article class="post pf-${p.platform}${mini ? ' mini' : ''}"><div class="censored">Vom Host zensiert</div></article>`;
+  }
+
+  switch (p.platform) {
+    case 'social':
+      return `<article class="${cls}">${brand('🐤', 'Piepser')}<div class="pad">
+        ${author(handle(v.name))}
+        <p class="txt">${esc(p.answer)} ${tw}</p>
+        <div class="meta"><span>♥ ${fmt(200 + h % 9000)}</span><span>↻ ${fmt(20 + h % 900)}</span><span>vor ${1 + h % 50} Min.</span></div>
+      </div></article>`;
+    case 'news':
+      return `<article class="${cls}">${brand('📰', 'Eilmeldung24')}<div class="pad">
+        <h3 class="headline"><span class="live">EIL</span>${tw}</h3>
+        <div class="comments"><h4>Kommentare (${1 + h % 300})</h4>${author('Leserkommentar')}${answer}</div>
+      </div></article>`;
+    case 'crowd': {
+      const pct = 3 + h % 22;
+      return `<article class="${cls}">${brand('💸', 'Spendierhosen')}<div class="pad">
+        <h3 class="project">${tw}</h3>
+        <div class="bar" style="--w:${pct}%"><i></i></div>
+        <span class="funds">${pct} % von ${fmt(5000 + (h % 20) * 5000)} € erreicht</span>
+        <div class="backer">${author('hat gespendet')}${answer}</div>
+      </div></article>`;
+    }
+    case 'checkin':
+      return `<article class="${cls}">${brand('📍', 'Hingegangen')}<div class="pad">
+        <h3 class="place">${tw}</h3>
+        ${author('war vor Ort')}
+        <div class="stars" aria-label="${p.stars} von 5 Sternen">${'★'.repeat(p.stars)}${'☆'.repeat(5 - p.stars)}</div>
+        ${answer}
+      </div></article>`;
+    case 'job':
+      return `<article class="${cls}">${brand('💼', 'KarriereKontakt')}<div class="cover"></div><div class="pad">
+        <div class="profile"><div class="pic">👤</div><h3 class="who">${tw}</h3></div>
+        <div class="skill"><h4>Besondere Fähigkeit</h4>${answer}</div>
+        <span class="endorse">Bestätigt von ${esc(v.name)} ${esc(v.avatar)}</span>
+      </div></article>`;
+    case 'video':
+      return `<article class="${cls}">${brand('▶️', 'GuckTube')}<div class="player"><span class="len">${1 + h % 12}:${String(h % 60).padStart(2, '0')}</span></div><div class="pad">
+        <h3 class="vtitle">${tw}</h3>
+        <div class="meta"><span>${fmt(1000 + h % 90000)} Aufrufe</span></div>
+        <div class="cm">${av(v)}<div><b>${esc(v.name)}</b>${answer}</div></div>
+      </div></article>`;
+    case 'photo':
+      return `<article class="${cls}">${brand('📸', 'Knipsgram')}<div class="pad">
+        ${author(handle(v.name))}
+        ${photoHTML(p.photo)}
+        <p class="txt caption"><b>${esc(v.name)}</b>${tw}</p>
+        <div class="meta"><span>♥ ${fmt(300 + h % 9000)}</span><span>💬 ${10 + h % 400}</span></div>
+      </div></article>`;
+    default:
+      return '';
+  }
+}
+
+function topbar({ timer = true } = {}) {
+  const pf = S.platform;
+  const where = S.phase === 'lobby'
+    ? `<b>Lobby</b><span>${S.you.isHost ? 'Du bist Host' : S.you.role === 'audience' ? 'Du bist im Publikum' : 'Warte auf den Start'}</span>`
+    : S.phase === 'end'
+      ? `<b>Endstand</b><span>Spiel vorbei</span>`
+      : `<b>${pf ? `${pf.icon} ${esc(pf.name)}` : ''}</b><span>${S.round === S.totalRounds ? 'Finale – doppelte Punkte' : `Runde ${S.round} von ${S.totalRounds}`}</span>`;
+  return `<header class="top">
+    <button class="code-chip" data-act="share" aria-label="Raumcode ${esc(S.code)} teilen">${esc(S.code)}</button>
+    <div class="where">${where}</div>
+    <div class="timer" ${timer && S.deadline ? '' : 'hidden'}><span></span></div>
+  </header>`;
+}
+
+function doneList() {
+  const relevant = S.players.filter((p) => S.phase !== 'vote' || true);
+  return `<ul class="donelist" id="donelist">${relevant.map((p) =>
+    `<li class="${p.done ? 'done' : ''}" style="--c:${esc(p.color)}">${av(p)}${esc(p.name)}</li>`).join('')}</ul>`;
+}
+
+function waitHTML(emoji, title, text) {
+  return `<div class="wait"><div class="big">${emoji}</div><h1>${title}</h1>${text ? `<p class="lead">${text}</p>` : ''}${doneList()}</div>`;
+}
+
+// ---------- Startseite ----------
+function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
+  screenKey = '';
+  const code = (prefill || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const name = store.get('rr-name') || '';
+  app.innerHTML = `<div class="home screen enter">
+    <div class="logo" aria-label="Ruf Ruiniert">
+      <span class="word">Ruf</span><span class="word two">Ruiniert</span>
+      <span class="tag">3–8 Leute</span>
+    </div>
+    <p class="lead">Ihr antwortet ehrlich. Die anderen verpassen euren Antworten einen neuen Zusammenhang. Dann stimmt ihr ab, wer am peinlichsten dasteht.</p>
+    <form class="body" id="homeform" autocomplete="off">
+      <div class="field"><label for="name">Dein Name</label>
+        <input class="input" id="name" maxlength="16" value="${esc(name)}" placeholder="z. B. Amelie" enterkeyhint="go" required></div>
+      ${code.length === 4 ? `
+        <p class="lead">Du trittst Raum <b>${esc(code)}</b> bei.</p>
+        <label class="check"><input type="checkbox" id="aud"> Nur zuschauen und mit abstimmen</label>
+        <div class="actions"><button class="btn" type="submit" data-mode="join">Raum ${esc(code)} beitreten</button>
+        <button class="btn ghost" type="button" data-act="other">Anderen Code eingeben</button></div>
+      ` : `
+        <div class="actions" style="position:static;margin:0;padding:0;background:none">
+          <button class="btn" type="submit" data-mode="create">Neuen Raum erstellen</button>
+        </div>
+        <div class="divider">oder mit Code beitreten</div>
+        <div class="field"><label for="code">Raumcode</label>
+          <input class="input code" id="code" maxlength="4" autocapitalize="characters" placeholder="ABCD" inputmode="text"></div>
+        <label class="check"><input type="checkbox" id="aud"> Nur zuschauen und mit abstimmen</label>
+        <div class="actions"><button class="btn pink" type="button" data-act="join">Beitreten</button></div>
+      `}
+    </form>
+  </div>`;
+
+  const form = $('#homeform');
+  const getName = () => {
+    const n = $('#name').value.trim();
+    if (!n) { toast('Gib dir zuerst einen Namen.'); $('#name').focus(); return null; }
+    return n;
+  };
+  const joinWith = (c) => {
+    const n = getName(); if (!n) return;
+    c = (c || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (c.length !== 4) { toast('Der Raumcode hat vier Buchstaben.'); $('#code')?.focus(); return; }
+    startSession(c, n, $('#aud').checked);
+  };
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mode = e.submitter?.dataset.mode || (code.length === 4 ? 'join' : 'create');
+    if (mode === 'join') return joinWith(code);
+    const n = getName(); if (!n) return;
+    const btn = $('[data-mode="create"]'); btn.disabled = true; btn.textContent = 'Raum wird erstellt …';
+    try {
+      const res = await (window.__fakeCreate ? window.__fakeCreate() : fetch('/api/create', { method: 'POST' }).then((r) => r.json()));
+      if (!res.code) throw new Error(res.error);
+      startSession(res.code, n, false);
+    } catch (err) {
+      toast(err.message || 'Raum konnte nicht erstellt werden. Prüf deine Verbindung.');
+      btn.disabled = false; btn.textContent = 'Neuen Raum erstellen';
+    }
+  });
+  $('[data-act="join"]')?.addEventListener('click', () => joinWith($('#code').value));
+  $('#code')?.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
+  $('#code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); joinWith(e.target.value); } });
+  $('[data-act="other"]')?.addEventListener('click', () => { history.replaceState(null, '', '/'); renderHome(''); });
+}
+
+// ---------- Screens ----------
+const screens = {
+  lobby() {
+    const humans = S.players.filter((p) => !p.bot);
+    const link = `${location.origin}/?r=${S.code}`;
+    const host = S.you.isHost;
+    const missing = Math.max(0, S.minPlayers - humans.length);
+    return `${topbar({ timer: false })}<div class="body">
+      <section class="join-card">
+        <div class="qr" id="qr" role="img" aria-label="QR-Code zum Beitreten"></div>
+        <div>
+          <p>Kamera auf den QR-Code halten oder auf ${esc(location.host)} diesen Code eingeben:</p>
+          <div class="bigcode">${esc(S.code)}</div>
+          <button class="mini-btn" data-act="share">Einladung teilen</button>
+        </div>
+      </section>
+      <section>
+        <h2 id="pcount">Spieler ${humans.length}/${S.maxPlayers}</h2>
+        <p class="small" id="audcount">${S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.'}</p>
+      </section>
+      <ul class="plist" id="plist"></ul>
+      ${host ? `<section class="settings">
+        <label class="toggle"><span class="txt"><b>Familienfreundlich</b><span>Nur harmlose Fragen</span></span>
+          <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
+        <label class="toggle"><span class="txt"><b>Längere Timer</b><span>Doppelte Zeit, gut für Streams</span></span>
+          <input type="checkbox" class="switch" data-set="longTimers" ${S.settings.longTimers ? 'checked' : ''}></label>
+      </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
+      <details class="howto"><summary>So wird gespielt</summary><ol>
+        <li><b>Ehrlich antworten.</b> Jeder bekommt eine Frage und antwortet.</li>
+        <li><b>Verdrehen.</b> Du bekommst die Antwort von jemand anderem – ohne die Frage – und gibst ihr einen fiesen Zusammenhang.</li>
+        <li><b>Abstimmen.</b> Alle Beiträge werden enthüllt. Wer steht am schlimmsten da?</li>
+        <li><b>Punkte.</b> 100 pro Stimme fürs Verdrehen, 20 Mitleidspunkte fürs Opfer, 150 für den Best Burn. Im Finale zählt alles doppelt.</li>
+      </ol></details>
+      ${host ? `<div class="actions">
+        <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
+        <p class="small" id="botnote" style="text-align:center">${humans.length === 3 ? 'Zu dritt spielt Bot Bernd mit.' : ''}</p>
+      </div>` : `<div class="actions"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
+    </div>`;
+  },
+
+  answer() {
+    const t = S.task;
+    if (!t || t.done) {
+      const isAud = S.you.role === 'audience';
+      return `${topbar()}<div class="body">${waitHTML(t?.type === 'photo' ? '📸' : '✍️',
+        isAud ? 'Die Spieler schreiben gerade' : 'Gespeichert',
+        isAud ? 'Gleich wird es peinlich.' : 'Warte, bis alle fertig sind.')}</div>`;
+    }
+    if (t.type === 'photo') {
+      return `${topbar()}<div class="body">
+        <div class="prompt-card"><span class="kicker">📸 Finale</span><h1>Welches Foto kommt in dein Profil?</h1>
+        <p class="secret">Jemand anderes schreibt gleich die Bildunterschrift – in deinem Namen.</p></div>
+        <div class="photos">${t.options.map((o, i) => `<button class="photo-pick" data-photo="${i}">${photoHTML(o)}<b>${esc(o.d)}</b></button>`).join('')}</div>
+      </div>`;
+    }
+    return `${topbar()}<div class="body">
+      <div class="prompt-card"><span class="kicker">${S.platform.icon} ${esc(S.platform.victimTask)}</span>
+        <h1>${esc(t.prompt)}</h1>
+        <p class="secret">Die anderen sehen später nur deine Antwort, nicht die Frage.</p></div>
+      <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
+        <span class="count" id="cnt">0/${t.max}</span></div>
+      <div class="actions"><button class="btn" data-act="submit">Antwort abschicken</button></div>
+    </div>`;
+  },
+
+  twist() {
+    const t = S.task;
+    if (!t || t.done) {
+      const isAud = S.you.role === 'audience';
+      return `${topbar()}<div class="body">${waitHTML('😈', isAud ? 'Jetzt wird verdreht' : 'Verdreht', isAud ? 'Die Spieler basteln gerade an den Zusammenhängen.' : 'Mal sehen, ob es jemand merkt.')}</div>`;
+    }
+    const pf = S.platform;
+    const preview = { id: 'preview', platform: pf.id, victim: t.victim, answer: t.answer, photo: t.photo, stars: t.stars, twist: '' };
+    return `${topbar()}<div class="body">
+      <div class="prompt-card"><span class="kicker">😈 ${esc(pf.twistTask.replace('{victim}', t.victim.name))}</span>
+        <h1>${t.photo ? `${esc(t.victim.name)} hat dieses Foto gewählt.` : `Das hat ${esc(t.victim.name)} geschrieben. Die Frage kennst du nicht.`}</h1></div>
+      <div id="preview">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
+      <div class="field"><label for="txt">${esc(pf.twistLabel)}</label>
+        <input class="input" id="txt" maxlength="${pf.twistMax}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
+        <span class="count" id="cnt">0/${pf.twistMax}</span></div>
+      <div class="actions"><button class="btn pink" data-act="submit">Verdrehen</button></div>
+    </div>`;
+  },
+
+  reveal() {
+    const p = S.posts[S.revealIndex];
+    const host = S.you.isHost;
+    return `${topbar()}<div class="body reveal-wrap">
+      <div class="dots">${Array.from({ length: S.total }, (_, i) => `<i class="${i <= S.revealIndex ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="reveal" id="reveal">
+        <div class="stage-a">
+          <div class="who">${av(p.victim)}${esc(p.victim.name)} ${p.platform === 'photo' ? 'hat ein Foto gepostet' : 'hat geantwortet'}</div>
+          ${p.platform === 'photo' ? photoHTML(p.photo) : `<p class="raw" id="raw"></p>`}
+        </div>
+        <div class="loading"><span>Zusammenhang wird geladen …</span><i></i></div>
+        <div class="stage-b">${postHTML(p)}</div>
+      </div>
+      ${host ? `<div class="actions"><div class="host-bar">
+        ${p.censored ? '' : `<button class="btn ghost" data-act="censor" data-id="${esc(p.id)}">Zensieren</button>`}
+        <button class="btn" data-act="next">${S.revealIndex + 1 >= S.total ? 'Zur Abstimmung' : 'Nächster Beitrag'}</button>
+      </div></div>` : ''}
+    </div>`;
+  },
+
+  vote() {
+    const voted = !!S.myVote;
+    const canAny = S.posts.some((p) => p.canVote);
+    const isAud = S.you.role === 'audience';
+    const tag = (p) => p.censored ? 'Zensiert' : p.mine === 'victim' ? 'Deine Antwort' : p.mine === 'twister' ? 'Von dir verdreht' : '';
+    return `${topbar()}<div class="body">
+      <div class="prompt-card"><h1>${voted ? 'Stimme abgegeben' : 'Wer steht am schlimmsten da?'}</h1>
+        <p class="lead">${voted ? 'Warte auf die anderen.' : canAny ? `Tipp auf den Beitrag, der am meisten wehtut.${isAud ? ' Das Publikum zählt gemeinsam als eine Stimme.' : ''}` : 'Diesmal darfst du nicht abstimmen.'}</p></div>
+      ${doneList()}
+      <div class="vote-list ${voted ? 'voted' : ''}">
+        ${S.posts.map((p) => {
+          const chosen = S.myVote === p.id;
+          const blocked = !p.canVote;
+          return `<button class="vote-item ${chosen ? 'chosen' : ''} ${blocked ? 'blocked' : ''}" data-vote="${esc(p.id)}" ${blocked || voted ? 'disabled' : ''}>
+            ${tag(p) ? `<span class="tag">${tag(p)}</span>` : ''}
+            ${postHTML(p, { mini: true })}
+            ${chosen ? '<span class="stamp">Deine Stimme</span>' : ''}
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  },
+
+  results() {
+    const host = S.you.isHost;
+    const players = [...S.players].sort((a, b) => b.score - a.score);
+    const max = Math.max(1, ...players.map((p) => p.score));
+    const mult = S.multiplier;
+    return `${topbar({ timer: false })}<div class="body">
+      <div class="prompt-card"><h1>${S.round === S.totalRounds ? 'Finale ausgewertet' : `Runde ${S.round} ausgewertet`}</h1>
+        ${mult > 1 ? '<p class="lead">Alle Punkte zählen doppelt.</p>' : ''}</div>
+      <div class="res-list">${S.posts.map((p, i) => `
+        <section class="res" style="--i:${i}">
+          ${p.burn || p.audienceFavorite ? `<div class="badges">${p.burn ? '<span class="badge burn">🔥 Best Burn</span>' : ''}${p.audienceFavorite ? '<span class="badge aud">Liebling des Publikums</span>' : ''}</div>` : ''}
+          ${postHTML(p, { mini: true })}
+          ${p.prompt ? `<p class="q">Die Frage war: <b>${esc(p.prompt)}</b></p>` : ''}
+          <div class="pts">
+            <div class="line">${av(p.twister)}<span class="nm">${esc(p.twister.name)} <small>hat verdreht</small></span><b>+${p.twisterPts}</b></div>
+            <div class="line">${av(p.victim)}<span class="nm">${esc(p.victim.name)} <small>Mitleidspunkte</small></span><b>+${p.victimPts}</b></div>
+          </div>
+          <div class="voters">${p.voters.length || p.audienceVotes ? `${p.voters.map((v) => av(v)).join('')} ${p.audienceVotes ? `+ ${p.audienceVotes} aus dem Publikum` : ''}` : 'Keine Stimmen'}</div>
+        </section>`).join('')}
+      </div>
+      <h2>Punktestand</h2>
+      <div class="board" id="board">${players.map((p) => {
+        const before = S.scoreBefore?.[p.id] ?? p.score;
+        const gain = p.score - before;
+        return `<div class="brow" style="--c:${esc(p.color)};--from:${Math.max(4, before / max * 100)}%;--to:${Math.max(4, p.score / max * 100)}%">
+          ${av(p)}<div class="track"><div class="fill"></div><div class="lbl"><span>${esc(p.name)}</span><span>${p.score}${gain ? ` <span class="gain">+${gain}</span>` : ''}</span></div></div></div>`;
+      }).join('')}</div>
+      ${host ? `<div class="actions"><button class="btn" data-act="next">${S.isLastRound ? 'Endstand zeigen' : S.round + 1 === S.totalRounds ? 'Zum Finale' : 'Nächste Runde'}</button></div>`
+        : `<p class="small">${esc(S.hostName || 'Der Host')} startet die nächste Runde.</p>`}
+    </div>`;
+  },
+
+  end() {
+    const r = S.ranking;
+    const host = S.you.isHost;
+    const pod = (p, place) => p ? `<div class="pod p${place}" style="--c:${esc(p.color)}">
+      <span class="av">${esc(p.avatar)}</span><span class="nm">${esc(p.name)}</span>
+      <div class="block" style="--d:${place === 1 ? 900 : place === 2 ? 500 : 200}ms"><span class="place">${place}</span><small>${p.score}</small></div></div>` : '<div></div>';
+    const winner = r[0];
+    return `${topbar({ timer: false })}<div class="body">
+      <div class="prompt-card"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
+        <p class="winner-line">${winner?.bot ? 'Ausgerechnet Bernd. Gönnt es ihm.' : 'Alle anderen haben jetzt einen Ruf zu reparieren.'}</p></div>
+      <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
+      ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${esc(p.avatar)} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
+      <div class="actions">
+        ${host ? '<button class="btn" data-act="again">Nochmal spielen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>`}
+        <button class="btn ghost" data-act="leave">Raum verlassen</button>
+      </div>
+    </div>`;
+  },
+};
+
+// ---------- Rendern ----------
+function keyFor() {
+  const parts = [S.phase, S.round, S.you.role, S.you.isHost];
+  if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done);
+  if (S.phase === 'reveal') parts.push(S.revealIndex, S.posts[S.revealIndex]?.censored);
+  if (S.phase === 'vote') parts.push(S.myVote, S.posts.map((p) => p.censored).join());
+  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers);
+  return parts.join('|');
+}
+
+function render() {
+  if (!S) return renderHome();
+  if (!S.you.role) return; // Beitritt läuft noch
+  const key = keyFor();
+  if (key !== screenKey) {
+    const prev = screenKey.split('|')[0];
+    screenKey = key;
+    const keepScroll = S.phase === 'vote' && prev === 'vote';
+    const y = scrollY;
+    app.innerHTML = `<div class="screen ${keepScroll ? '' : 'enter'}">${screens[S.phase]()}</div>`;
+    if (keepScroll) scrollTo(0, y); else scrollTo(0, 0);
+    bind();
+    after();
+  }
+  live();
+}
+
+// Teile, die sich ohne Neuaufbau ändern dürfen
+function live() {
+  if (S.phase === 'lobby') {
+    const humans = S.players.filter((p) => !p.bot);
+    const list = $('#plist');
+    if (list) {
+      const sig = humans.map((p) => p.id + p.connected + (p.id === S.hostId)).join();
+      if (list.dataset.sig !== sig) {
+        list.dataset.sig = sig;
+        const empties = Math.max(0, S.minPlayers - humans.length);
+        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'}">${av(p)}<span class="nm">${esc(p.name)}</span>${p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
+          + Array.from({ length: empties }, () => '<li class="pchip empty">frei</li>').join('');
+      }
+    }
+    const pc = $('#pcount'); if (pc) pc.textContent = `Spieler ${humans.length}/${S.maxPlayers}`;
+    const ac = $('#audcount'); if (ac) ac.textContent = S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.';
+    const sb = $('#startbtn');
+    if (sb) {
+      const missing = Math.max(0, S.minPlayers - humans.length);
+      sb.disabled = !!missing;
+      sb.textContent = missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten';
+      $('#botnote').textContent = humans.length === 3 ? 'Zu dritt spielt Bot Bernd mit.' : '';
+    }
+    const hw = $('#hostwait');
+    if (hw && S.you.role === 'player') hw.textContent = `Du bist drin. ${S.hostName || 'Der Host'} startet gleich.`;
+  }
+  const dl = $('#donelist');
+  if (dl) {
+    S.players.forEach((p, i) => { const li = dl.children[i]; if (li) li.classList.toggle('done', p.done); });
+  }
+  tick();
+}
+
+function tick() {
+  const el = $('.timer');
+  if (!el || !S || !S.deadline) return;
+  const total = el.dataset.total ? +el.dataset.total : (el.dataset.total = Math.max(1000, S.deadline - (Date.now() + offset)));
+  const left = Math.max(0, S.deadline - (Date.now() + offset));
+  el.style.setProperty('--p', Math.min(1, left / total).toFixed(3));
+  el.querySelector('span').textContent = Math.ceil(left / 1000);
+  el.classList.toggle('urgent', left < 10000 && S.phase !== 'reveal');
+}
+setInterval(tick, 250);
+
+function bind() {
+  $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
+  $$('[data-set]').forEach((sw) => sw.addEventListener('change', () => send({ t: 'settings', patch: { [sw.dataset.set]: sw.checked } })));
+  $$('[data-photo]').forEach((b) => b.addEventListener('click', () => { vibrate(20); send({ t: 'photo', index: +b.dataset.photo }); }));
+  $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); send({ t: 'vote', itemId: b.dataset.vote }); }));
+
+  const txt = $('#txt');
+  if (txt) {
+    const cnt = $('#cnt');
+    const tw = $('#preview .tw');
+    const ph = S.platform?.twistPlaceholder || '';
+    const update = () => {
+      cnt.textContent = `${txt.value.length}/${txt.maxLength}`;
+      if (tw) {
+        let v = txt.value.trim();
+        if (S.platform.id === 'social' && v) v = '#' + v.replace(/^#+/, '').split(/[\s#]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+        tw.textContent = v || ph;
+        $('#preview .post').classList.toggle('placeholder', !v);
+      }
+    };
+    txt.addEventListener('input', update);
+    txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); act('submit'); } });
+    update();
+  }
+}
+
+async function act(name, el) {
+  switch (name) {
+    case 'share': {
+      const url = `${location.origin}/?r=${S?.code || session?.code}`;
+      const data = { title: 'Ruf Ruiniert', text: `Spiel mit! Raumcode ${S?.code}`, url };
+      try {
+        if (navigator.share) await navigator.share(data);
+        else { await navigator.clipboard.writeText(url); toast('Link kopiert'); }
+      } catch { /* abgebrochen */ }
+      break;
+    }
+    case 'start': send({ t: 'start' }); break;
+    case 'submit': {
+      const v = $('#txt')?.value.trim();
+      if (!v) { toast('Schreib erst etwas.'); $('#txt')?.focus(); return; }
+      vibrate(25);
+      send({ t: 'submit', text: v });
+      el && (el.disabled = true);
+      break;
+    }
+    case 'next': send({ t: 'next' }); break;
+    case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
+    case 'again': send({ t: 'again' }); break;
+    case 'leave': leave(); break;
+    case 'other': break;
+  }
+}
+
+// Effekte nach dem Neuaufbau
+function after() {
+  if (S.phase === 'lobby') drawQR();
+  if (S.phase === 'reveal') playReveal();
+  if (S.phase === 'results') requestAnimationFrame(() => requestAnimationFrame(() => $('#board')?.classList.add('go')));
+  if (S.phase === 'end') confetti();
+  if (S.phase === 'answer' && S.task && !S.task.done && S.task.type === 'answer') setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
+}
+
+function drawQR() {
+  const box = $('#qr');
+  if (!box) return;
+  const url = `${location.origin}/?r=${S.code}`;
+  const draw = () => {
+    if (!window.qrcode) return false;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    return true;
+  };
+  if (!draw()) {
+    box.innerHTML = '<span class="qr-fallback">QR-Code lädt …</span>';
+    let tries = 0;
+    const iv = setInterval(() => { if (draw() || ++tries > 20) { clearInterval(iv); if (!window.qrcode) box.innerHTML = '<span class="qr-fallback">QR-Code nicht verfügbar. Nutzt den Code.</span>'; } }, 300);
+  }
+}
+
+// Der große Moment: Antwort tippt sich ein, Kontext lädt, Beitrag knallt rein
+function playReveal() {
+  const el = $('#reveal');
+  const p = S.posts[S.revealIndex];
+  const key = `${S.round}-${S.revealIndex}`;
+  const seen = lastRevealKey === key;
+  lastRevealKey = key;
+  if (reduceMotion || seen || p.censored) { el.classList.add('s-post'); return; }
+
+  const raw = $('#raw');
+  const text = p.answer || '';
+  let t = 0;
+  const typeMs = Math.min(1600, 28 * text.length);
+  if (raw) {
+    raw.innerHTML = '<span class="caret"></span>';
+    const step = Math.max(12, typeMs / Math.max(1, text.length));
+    let i = 0;
+    const iv = setInterval(() => {
+      if (!document.body.contains(raw)) return clearInterval(iv);
+      i++;
+      raw.innerHTML = esc(text.slice(0, i)) + '<span class="caret"></span>';
+      if (i >= text.length) clearInterval(iv);
+    }, step);
+    t = typeMs + 900;
+  } else {
+    t = 1400;
+  }
+  setTimeout(() => el.isConnected && el.classList.add('s-load'), t);
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    el.classList.remove('s-load');
+    el.classList.add('s-post');
+    const f = $('#flash');
+    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    vibrate([40, 30, 60]);
+  }, t + 1000);
+}
+
+function confetti() {
+  if (reduceMotion) return;
+  const c = $('#confetti');
+  const ctx = c.getContext('2d');
+  const dpr = devicePixelRatio || 1;
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const colors = ['#FFE14D', '#FF3D7F', '#3DF5C8', '#F5F5FF', '#B98CFF'];
+  const bits = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - .5) * 80, y: innerHeight * .35,
+    vx: (Math.random() - .5) * 12, vy: -Math.random() * 14 - 4,
+    r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
+    w: 6 + Math.random() * 6, h: 10 + Math.random() * 8, c: colors[Math.floor(Math.random() * colors.length)],
+  }));
+  const start = performance.now();
+  const frame = (now) => {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const b of bits) {
+      b.vy += .32; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.r); ctx.fillStyle = b.c; ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); ctx.restore();
+    }
+    if (now - start < 4500 && S?.phase === 'end') requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  };
+  setTimeout(() => requestAnimationFrame(frame), 1100);
+}
+
+// ---------- Start ----------
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && session && (!ws || ws.readyState === 3)) connect();
+});
+
+const saved = store.get('rr-session', sessionStorage);
+const urlCode = new URLSearchParams(location.search).get('r');
+if (saved) {
+  try {
+    const s = JSON.parse(saved);
+    if (!urlCode || urlCode.toUpperCase() === s.code) startSession(s.code, s.name, s.audience);
+    else renderHome();
+  } catch { renderHome(); }
+} else {
+  renderHome();
+}

@@ -1,0 +1,125 @@
+// Spielt komplette Partien mit Fake-Timern durch und prüft die Punkte.
+import assert from 'node:assert/strict';
+import { Game } from '../src/game.js';
+
+function makeGame(seed = 1) {
+  let s = seed;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  let t = 0;
+  const queue = [];
+  const g = new Game('TEST', {
+    rand,
+    now: () => t,
+    schedule: (ms, fn) => { const job = { at: t + ms, fn }; queue.push(job); return job; },
+    cancel: (job) => { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); },
+  });
+  const advance = (ms) => {
+    const end = t + ms;
+    for (;;) {
+      queue.sort((a, b) => a.at - b.at);
+      const job = queue[0];
+      if (!job || job.at > end) break;
+      queue.shift();
+      t = job.at;
+      job.fn();
+    }
+    t = end;
+  };
+  const until = (phase) => { for (let i = 0; i < 400 && g.phase !== phase; i++) advance(1000); };
+  return { g, advance, until };
+}
+
+function play(nHumans, { timeouts = false, audience = 0 } = {}) {
+  const { g, advance, until } = makeGame(nHumans * 7 + (timeouts ? 3 : 0));
+  const ids = Array.from({ length: nHumans }, (_, i) => `p${i}`);
+  ids.forEach((id, i) => g.join(id, `Spieler${i}`));
+  for (let i = 0; i < audience; i++) g.join(`a${i}`, `Zuschauer${i}`, true);
+  assert.equal(g.hostId, 'p0');
+  g.updateSettings('p0', { family: true });
+  g.start('p0');
+  assert.equal(g.players.length, nHumans === 3 ? 4 : nHumans);
+
+  for (let r = 1; r <= 4; r++) {
+    assert.equal(g.phase, 'answer');
+    if (!timeouts) {
+      for (const id of ids) {
+        const v = g.viewFor(id);
+        if (v.task.type === 'photo') g.pickPhoto(id, 1);
+        else g.submit(id, `Antwort von ${id}`);
+      }
+    }
+    until('twist');
+    for (const id of ids) if (!timeouts) g.submit(id, 'kleine Gemeinheit');
+    until('reveal');
+    // reveal läuft automatisch durch
+    let guard = 0;
+    while (g.phase === 'reveal' && guard++ < 20) { g.next('p0'); }
+    if (r === 2) {
+      // Host zensiert nichts, aber prüft die Sicht
+    }
+    assert.equal(g.phase, 'vote', `Runde ${r}: Abstimmung erwartet, ist ${g.phase}`);
+    for (const id of ids) {
+      const v = g.viewFor(id);
+      const opt = v.posts.find((p) => p.canVote);
+      if (opt && !timeouts) g.vote(id, opt.id);
+    }
+    for (let i = 0; i < audience; i++) g.vote(`a${i}`, g.items[0].id);
+    until('results');
+    assert.equal(g.phase, 'results');
+    const view = g.viewFor('p0');
+    assert.ok(view.posts.every((p) => p.twister && p.victim));
+    const sum = view.posts.reduce((s, p) => s + p.twisterPts + p.victimPts, 0);
+    assert.ok(sum >= 0);
+    g.next('p0');
+  }
+  assert.equal(g.phase, 'end');
+  const rank = g.viewFor('p1').ranking;
+  g.playAgain('p0');
+  assert.equal(g.phase, 'lobby');
+  assert.ok(g.players.every((p) => !p.bot && p.score === 0));
+  return rank;
+}
+
+// Punkte-Check mit festen Stimmen
+{
+  const { g } = makeGame(5);
+  ['a', 'b', 'c', 'd'].forEach((id) => g.join(id, id));
+  g.start('a');
+  for (const id of ['a', 'b', 'c', 'd']) g.submit(id, 'x');
+  for (const id of ['a', 'b', 'c', 'd']) g.submit(id, 'y z');
+  assert.equal(g.phase, 'reveal');
+  if (g.platforms[0] === 'social') assert.ok(g.items[0].twist.startsWith('#'));
+  for (let i = 0; i < 4; i++) g.next('a');
+  assert.equal(g.phase, 'vote');
+  const target = g.items[0];
+  const voters = ['a', 'b', 'c', 'd'].filter((id) => g.canVote(id, target));
+  assert.equal(voters.length, 2);
+  for (const id of voters) g.vote(id, target.id);
+  const others = ['a', 'b', 'c', 'd'].filter((id) => !voters.includes(id));
+  for (const id of others) {
+    const opt = g.items.find((x) => x !== target && g.canVote(id, x));
+    g.vote(id, opt.id);
+  }
+  assert.equal(g.phase, 'results');
+  const res = g.results.find((r) => r.id === target.id);
+  assert.equal(res.votes, 2);
+  assert.equal(res.burn, true);
+  assert.equal(res.twisterPts, 350);
+  assert.equal(res.victimPts, 40);
+  console.log('✓ Punkte: 2 Stimmen = 200 + 150 Best Burn, Opfer 40');
+}
+
+console.log('✓ 3 Spieler + Bernd:', play(3).map((p) => `${p.name} ${p.score}`).join(', '));
+console.log('✓ 8 Spieler:', play(8, { audience: 5 }).map((p) => p.score).join(', '));
+console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) => p.score).join(', '));
+
+// Spieler 9 landet im Publikum, späte Beitritte auch
+{
+  const { g } = makeGame(9);
+  for (let i = 0; i < 9; i++) g.join(`p${i}`, 'Max');
+  assert.equal(g.humans().length, 8);
+  assert.equal(g.audience.size, 1);
+  assert.equal(g.players[1].name, 'Max 2');
+  console.log('✓ 9. Person wird Publikum, doppelte Namen werden nummeriert');
+}
+console.log('Alles grün.');

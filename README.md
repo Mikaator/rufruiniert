@@ -1,1 +1,31 @@
-# rufruiniert
+# Ruf Ruiniert
+
+Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich eine Frage. Die Antwort landet bei jemand anderem, der ihr ohne Kenntnis der Frage einen neuen, möglichst peinlichen Zusammenhang gibt. Danach stimmen alle ab, wer am schlimmsten dasteht.
+
+## Ablauf
+
+- **Lobby:** Der Host erstellt einen Raum. Die anderen scannen den QR-Code mit der Handykamera oder geben den vierstelligen Code ein. Ab dem neunten Gast geht es ins Publikum.
+- **Drei Runden auf zufälligen Plattformen:** Piepser (Hashtag), Eilmeldung24 (Schlagzeile), Spendierhosen (Spendenprojekt), Hingegangen (Ort), KarriereKontakt (Profil) und GuckTube (Videotitel).
+- **Finale auf Knipsgram:** Jeder wählt eines von zwei Fotos, jemand anderes schreibt die Bildunterschrift in seinem Namen. Alle Punkte zählen doppelt.
+- **Punkte:** 100 pro Stimme für den Verdreher, 20 Mitleidspunkte pro Stimme fürs Opfer und 150 Bonus für den Best Burn. Das Publikum zählt gemeinsam als eine Stimme.
+- **Zu dritt** spielt Bot Bernd mit.
+- **Host-Optionen:** familienfreundliche Fragen, längere Timer für Streams und Zensieren einzelner Beiträge während der Enthüllung.
+
+## Technik
+
+Ein einziger Cloudflare Worker liefert die App aus `public/` aus. Jeder Raum ist ein Durable Object (`src/worker.js`), das per WebSocket mit allen Handys spricht. Die Spiellogik steht in `src/game.js`, die Inhalte in `src/content.js`.
+
+```
+npm install
+npm run dev      # lokal testen
+npm test         # spielt komplette Partien durch
+npm run deploy   # auf Cloudflare veröffentlichen
+```
+
+## Auf Cloudflare mit GitHub verbinden
+
+1. Cloudflare-Dashboard → Workers & Pages → Erstellen → Repository importieren → dieses Repo auswählen.
+2. Als Build-Befehl nichts eintragen, als Deploy-Befehl `npx wrangler deploy`.
+3. Nach dem ersten Deploy: Worker → Einstellungen → Domains & Routes → eigene Domain hinzufügen (z. B. `spiel.deinedomain.de`).
+
+Ab dann wird jeder Push auf `main` automatisch veröffentlicht. Durable Objects (SQLite) funktionieren auch im kostenlosen Workers-Tarif.
