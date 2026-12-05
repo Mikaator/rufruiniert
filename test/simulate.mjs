@@ -278,7 +278,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.players.length, 3);
   // Wirklich weg: nach der Schonfrist wechselt der Host, in der Lobby fliegt man raus
   g.leave('a');
-  advance(91 * 1000);
+  advance(181 * 1000);
   assert.equal(g.hostId, 'b');
   assert.equal(g.players.length, 2);
   // Ersteller kommt zurück und ist wieder Host
@@ -288,7 +288,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   g.leave('c');
   g.start('a');
   assert.equal(g.players.length, 3);
-  console.log('✓ Kurz weg: Host und Platz bleiben 90 Sek., Ersteller bekommt Host zurück');
+  console.log('✓ Kurz weg: Host und Platz bleiben 3 Min., Ersteller bekommt Host zurück');
 }
 // Versionen von Server und Handy-App müssen gleich sein
 {
@@ -377,5 +377,23 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   g.pickPhoto('c', 3, ex);
   assert.equal(g.items.find((x) => x.victimId === 'c').photo, g.items.find((x) => x.victimId === 'c').photoOptions[3]);
   console.log('✓ Fotos: Upload zählt auch unbestätigt und knapp nach Ablauf');
+}
+// Profil anpassen
+{
+  const { g } = makeGame(24);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateProfile('a', { name: 'Ami', avatar: '🐲', color: '#7C6CFF' });
+  const a = g.player('a');
+  assert.deepEqual([a.name, a.avatar, a.color], ['Ami', '🐲', '#7C6CFF']);
+  assert.throws(() => g.updateProfile('a', { name: 'b' }), /schon jemand/);
+  g.updateProfile('a', { avatar: 'nicht erlaubt', color: 'red' });
+  assert.equal(a.avatar, '🐲');
+  assert.ok(g.setAvatarUrl('a', '/img/T/av-1'));
+  assert.equal(g.viewFor('b').players.find((p) => p.id === 'a').avatarUrl, '/img/T/av-1');
+  g.updateProfile('a', { avatar: '🦊' });
+  assert.equal(a.avatarUrl, null);
+  g.start('a');
+  assert.throws(() => g.updateProfile('a', { name: 'X' }), /Lobby/);
+  console.log('✓ Profil: Name, Emoji, Farbe, eigenes Bild');
 }
 console.log('Alles grün.');

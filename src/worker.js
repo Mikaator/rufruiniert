@@ -36,7 +36,7 @@ export default {
       return json({ error: 'Gerade ist kein Raum frei. Versuch es gleich nochmal.' }, 503);
     }
 
-    const media = url.pathname.match(/^\/(?:api\/photo|img)\/([A-Za-z]{4})(?:\/[\w-]+)?$/);
+    const media = url.pathname.match(/^\/(?:api\/photo|api\/avatar|img)\/([A-Za-z]{4})(?:\/[\w-]+)?$/);
     if (media) {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(media[1].toUpperCase()));
       return stub.fetch(request);
@@ -132,11 +132,32 @@ export class Room {
       return json({ ok: true, late });
     }
 
+    const avatarUp = url.pathname.match(/^\/api\/avatar\/([A-Za-z]{4})$/);
+    if (avatarUp && request.method === 'POST') {
+      if (!this.game) return json({ error: 'Diesen Raum gibt es nicht mehr.' }, 404);
+      const pid = url.searchParams.get('pid') || '';
+      const p = this.game.player(pid);
+      if (!p || !this.game.canEditProfile()) return json({ error: 'Dein Profilbild kannst du in der Lobby ändern.' }, 409);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > 400 * 1024) return json({ error: 'Das Bild ist zu groß.' }, 413);
+      const type = sniffImage(new Uint8Array(buf.slice(0, 12)));
+      if (!type) return json({ error: 'Das ist kein Bild, das wir lesen können.' }, 415);
+      // altes Profilbild entfernen
+      const old = p.avatarUrl && p.avatarUrl.split('/').pop();
+      if (old) { this.photos.delete(old); await this.state.storage.delete(`avatar:${old}`); }
+      const key = `av-${crypto.randomUUID()}`;
+      this.photos.set(key, { buf, type });
+      await this.state.storage.put(`avatar:${key}`, { buf, type });
+      this.game.setAvatarUrl(pid, `/img/${this.game.code}/${key}`);
+      this.broadcast();
+      return json({ ok: true });
+    }
+
     const img = url.pathname.match(/^\/img\/[A-Za-z]{4}\/([\w-]+)$/);
     if (img) {
       let photo = this.photos.get(img[1]);
       if (!photo) {
-        photo = await this.state.storage.get(`photo:${img[1]}`);
+        photo = await this.state.storage.get(`${img[1].startsWith('av-') ? 'avatar' : 'photo'}:${img[1]}`);
         if (photo) this.photos.set(img[1], photo);
       }
       if (!photo) return new Response('Nicht gefunden', { status: 404 });
@@ -200,6 +221,7 @@ export class Room {
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.clearPhotos(); break;
           case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); this.persist(); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
+          case 'profile': g.updateProfile(id, msg.patch || {}); break;
           case 'close':
             g.requireHost(id);
             this.closeRoom();

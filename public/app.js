@@ -36,6 +36,7 @@ function connect() {
     retry = 0;
     $('#netbar').hidden = true;
     send({ t: 'hello', id: myId, name: session.name, audience: session.audience });
+    store.set('rr-session', JSON.stringify({ ...session, at: Date.now() }));
     keepAwake();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => send({ t: 'ping' }), 20000);
@@ -92,7 +93,7 @@ function send(obj) {
 
 function startSession(code, name, audience) {
   session = { code: code.toUpperCase(), name, audience };
-  store.set('rr-session', JSON.stringify(session), sessionStorage);
+  store.set('rr-session', JSON.stringify({ ...session, at: Date.now() }));
   store.set('rr-name', name);
   history.replaceState(null, '', `/?r=${session.code}`);
   app.innerHTML = `<div class="home"><div class="wait"><div class="big">📡</div><h1>Verbinde mit ${esc(session.code)} …</h1></div></div>`;
@@ -104,7 +105,7 @@ function leave(clearUrl = true) {
   S = null;
   screenKey = '';
   document.body.classList.remove('stage-dark');
-  store.del('rr-session', sessionStorage);
+  store.del('rr-session');
   if (ws) { ws.onclose = null; try { ws.close(); } catch { /* egal */ } }
   ws = null;
   $('#netbar').hidden = true;
@@ -124,7 +125,8 @@ function toast(text) {
 
 const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + ' Tsd.' : String(n);
-const av = (p, cls = 'av') => `<span class="${cls}" style="--c:${esc(p.color)}">${esc(p.avatar)}</span>`;
+const avInner = (p) => (p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="" decoding="async">` : esc(p.avatar));
+const av = (p, cls = 'av') => `<span class="${cls}" style="--c:${esc(p.color)}">${avInner(p)}</span>`;
 const handle = (name) => '@' + String(name).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '') + (hash(name) % 90 + 10);
 const me = () => S.players.find((p) => p.id === S.you.id);
 const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* egal */ } };
@@ -268,7 +270,7 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
       return `<article class="${cls}">${brand('💼', 'KarriereKontakt')}<div class="cover"></div><div class="pad">
         <div class="profile"><div class="pic">👤</div><h3 class="who">${tw}</h3></div>
         <div class="skill"><h4>Besondere Fähigkeit</h4>${answer}</div>
-        <span class="endorse">Bestätigt von ${esc(v.name)} ${esc(v.avatar)}</span>
+        <span class="endorse">Bestätigt von ${esc(v.name)}</span>
       </div></article>`;
     case 'video':
       return `<article class="${cls}">${brand('▶️', 'GuckTube')}<div class="player"><span class="len">${1 + h % 12}:${String(h % 60).padStart(2, '0')}</span></div><div class="pad">
@@ -407,7 +409,7 @@ const screens = {
         <p class="small" id="audcount">${S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.'}</p>
       </section>
       <ul class="plist" id="plist"></ul>
-      ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Tier zu wechseln.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
+      ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Profil anzupassen.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
       <section class="cats">
         <h2>Fragen</h2>
         <p class="small">${host ? 'Wähl aus, worum es gehen soll.' : 'Diese Kategorien sind dabei.'}</p>
@@ -424,7 +426,7 @@ const screens = {
           const v = S.settings.times[k];
           const opts = S.timeOptions[k];
           const i = opts.indexOf(v);
-          return `<div class="trow"><span class="tl">${label}</span>
+          return `<div class="trow" data-k="${k}"><span class="tl">${label}</span>
             ${host ? `<button class="tstep" data-time="${k}" data-dir="-1" ${i <= 0 ? 'disabled' : ''} aria-label="${label} kürzer">−</button>` : ''}
             <b class="tv">${fmtTime(k, v)}</b>
             ${host ? `<button class="tstep" data-time="${k}" data-dir="1" ${i >= opts.length - 1 ? 'disabled' : ''} aria-label="${label} länger">+</button>` : ''}
@@ -593,14 +595,14 @@ const screens = {
     const r = S.ranking;
     const host = S.you.isHost;
     const pod = (p, place) => p ? `<div class="pod p${place}" style="--c:${esc(p.color)}">
-      <span class="av">${esc(p.avatar)}</span><span class="nm">${esc(p.name)}</span>
+      <span class="av">${avInner(p)}</span><span class="nm">${esc(p.name)}</span>
       <div class="block" style="--d:${place === 1 ? 900 : place === 2 ? 500 : 200}ms"><span class="place">${place}</span><small>${p.score}</small></div></div>` : '<div></div>';
     const winner = r[0];
     return `${topbar({ timer: false })}<div class="body">
       <div class="prompt-card"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
         <p class="winner-line">Alle anderen haben jetzt einen Ruf zu reparieren.</p></div>
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
-      ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${esc(p.avatar)} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
+      ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${av(p, 'av sm')} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
       <div class="actions">
         ${host ? '<button class="btn" data-act="again">Nochmal spielen</button><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>
         <button class="btn ghost" data-act="leave">Raum verlassen</button>`}
@@ -615,7 +617,7 @@ function keyFor() {
   if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done, S.task?.prompt);
   if (S.phase === 'reveal') parts.push(S.revealIndex, S.posts[S.revealIndex]?.censored);
   if (S.phase === 'vote') parts.push(S.myVote, S.posts.map((p) => p.censored).join());
-  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join(), JSON.stringify(S.settings.times), S.settings.textLength);
+  // Lobby wird nie komplett neu aufgebaut: Spieler und Einstellungen werden direkt aktualisiert
   return parts.join('|');
 }
 
@@ -638,21 +640,64 @@ function render() {
 }
 
 // Teile, die sich ohne Neuaufbau ändern dürfen
+// Spielerliste ohne Neuaufbau: nur Geändertes anfassen, nur Neue poppen rein
+function chipHTML(p) {
+  const badge = !p.connected ? 'kurz weg' : p.id === S.hostId ? 'Host' : p.id === S.you.id ? 'Du' : '';
+  return `${av(p)}<span class="nm">${esc(p.name)}</span>${badge ? `<span class="badge">${badge}</span>` : ''}`;
+}
+function syncPlayers() {
+  const list = $('#plist');
+  if (!list) return;
+  const ids = new Set(S.players.map((p) => p.id));
+  $$('li[data-pid]', list).forEach((li) => { if (!ids.has(li.dataset.pid)) li.remove(); });
+  let added = false;
+  S.players.forEach((p, i) => {
+    let li = $(`li[data-pid="${CSS.escape(p.id)}"]`, list);
+    if (!li) {
+      li = document.createElement('li');
+      li.dataset.pid = p.id;
+      li.className = 'pchip';
+      if (list.dataset.ready) added = true;
+    }
+    const html = chipHTML(p);
+    if (li.dataset.html !== html) { li.innerHTML = html; li.dataset.html = html; }
+    li.classList.toggle('off', !p.connected);
+    li.classList.toggle('tappable', p.id === S.you.id || S.you.isHost);
+    if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
+  });
+  $$('li.empty', list).forEach((li) => li.remove());
+  for (let k = S.players.length; k < S.minPlayers; k++) {
+    const e = document.createElement('li'); e.className = 'pchip empty'; e.textContent = 'frei'; list.appendChild(e);
+  }
+  if (added) sfx.join();
+  list.dataset.ready = '1';
+}
+function syncSettings() {
+  const st = S.settings;
+  $$('[data-cat]').forEach((b) => {
+    const c = S.categories.find((x) => x.id === b.dataset.cat);
+    const locked = st.family && c.spicy;
+    const on = st.categories.includes(c.id) && !locked;
+    b.classList.toggle('on', on); b.classList.toggle('locked', locked);
+    b.setAttribute('aria-pressed', on);
+    b.disabled = !S.you.isHost || locked;
+  });
+  $$('.trow').forEach((row) => {
+    const k = row.dataset.k; if (!k) return;
+    const v = st.times[k]; const opts = S.timeOptions[k]; const i = opts.indexOf(v);
+    $('.tv', row).textContent = fmtTime(k, v);
+    $$('.tstep', row).forEach((b) => { b.disabled = +b.dataset.dir < 0 ? i <= 0 : i >= opts.length - 1; });
+  });
+  $$('[data-len]').forEach((b) => { const on = st.textLength === b.dataset.len; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $$('[data-set]').forEach((sw) => { if (document.activeElement !== sw) sw.checked = !!st[sw.dataset.set]; });
+}
+
 function live() {
+  syncProfile();
   if (S.phase === 'lobby') {
     const humans = S.players;
-    const list = $('#plist');
-    if (list) {
-      const sig = humans.map((p) => p.id + p.avatar + p.connected + (p.id === S.hostId)).join();
-      if (list.dataset.sig !== sig) {
-        if (list.dataset.n && +list.dataset.n < humans.length) sfx.join();
-        list.dataset.n = humans.length;
-        list.dataset.sig = sig;
-        const empties = Math.max(0, S.minPlayers - humans.length);
-        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'} ${p.id === S.you.id || S.you.isHost ? 'tappable' : ''}" data-pid="${esc(p.id)}">${av(p)}<span class="nm">${esc(p.name)}</span>${!p.connected ? '<span class="badge">kurz weg</span>' : p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
-          + Array.from({ length: empties }, () => '<li class="pchip empty">frei</li>').join('');
-      }
-    }
+    syncPlayers();
+    syncSettings();
     const pc = $('#pcount'); if (pc) pc.textContent = `Spieler ${humans.length}/${S.maxPlayers}`;
     const ac = $('#audcount'); if (ac) ac.textContent = S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.';
     const sb = $('#startbtn');
@@ -809,7 +854,7 @@ function bind() {
       const chip = e.target.closest('[data-pid]');
       if (!chip) return;
       const pid = chip.dataset.pid;
-      if (pid === S.you.id) { send({ t: 'avatar' }); return; }
+      if (pid === S.you.id) { openProfile(); return; }
       if (!S.you.isHost) return;
       if (chip.classList.contains('confirm')) { send({ t: 'kick', playerId: pid }); return; }
       $$('.pchip.confirm', plist).forEach((c) => c.classList.remove('confirm'));
@@ -1045,6 +1090,97 @@ function countUp(el) {
   requestAnimationFrame(step);
 }
 
+// ---------- Profil anpassen ----------
+async function squareImage(file, size = 256) {
+  let src = null;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* Fallback */ }
+  if (!src) {
+    src = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Dieses Bild kann dein Browser nicht öffnen.'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  const side = Math.min(w, h);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  c.getContext('2d').drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+  return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.85));
+}
+
+function openProfile() {
+  if ($('#sheet') || !S.profileOptions) return;
+  const o = document.createElement('div');
+  o.id = 'sheet';
+  o.innerHTML = `<div class="sheet-bg" data-close></div>
+    <div class="sheet" role="dialog" aria-label="Profil anpassen">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head"><span class="av xl" id="pfav"></span>
+        <div class="field" style="flex:1"><label for="pfname">Name</label>
+          <input class="input" id="pfname" maxlength="16" enterkeyhint="done" autocomplete="off"></div></div>
+      <div class="row">
+        <label class="btn ghost sm"><input type="file" accept="image/*" id="pffile" hidden>📷 Eigenes Bild</label>
+        <button class="btn ghost sm" id="pfclear">Bild entfernen</button>
+      </div>
+      <h3>Emoji</h3>
+      <div class="emo-grid">${S.profileOptions.avatars.map((a) => `<button data-emo="${a}">${a}</button>`).join('')}</div>
+      <h3>Farbe</h3>
+      <div class="col-grid">${S.profileOptions.colors.map((c) => `<button data-col="${c}" style="--c:${c}" aria-label="Farbe ${c}"></button>`).join('')}</div>
+      <button class="btn" data-close>Fertig</button>
+    </div>`;
+  document.body.appendChild(o);
+  requestAnimationFrame(() => o.classList.add('open'));
+  const name = $('#pfname', o);
+  name.value = me()?.name || '';
+  const saveName = () => { const v = name.value.trim(); if (v && v !== me()?.name) send({ t: 'profile', patch: { name: v } }); };
+  name.addEventListener('change', saveName);
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } });
+  $$('[data-emo]', o).forEach((b) => b.addEventListener('click', () => { vibrate(8); send({ t: 'profile', patch: { avatar: b.dataset.emo } }); }));
+  $$('[data-col]', o).forEach((b) => b.addEventListener('click', () => { vibrate(8); send({ t: 'profile', patch: { color: b.dataset.col } }); }));
+  $('#pfclear', o).addEventListener('click', () => send({ t: 'profile', patch: { clearPhoto: true } }));
+  $('#pffile', o).addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const avEl = $('#pfav', o);
+    avEl.classList.add('busy');
+    try {
+      const blob = await squareImage(file);
+      if (!blob) throw new Error('Das Bild konnte nicht gelesen werden.');
+      const res = window.__fakeAvatar
+        ? await window.__fakeAvatar(blob)
+        : await fetch(`/api/avatar/${S.code}?pid=${encodeURIComponent(myId)}`, { method: 'POST', body: blob, headers: { 'content-type': 'image/jpeg' } })
+          .then((r) => r.json()).catch(() => ({ error: 'Hochladen hat nicht geklappt. Prüf deine Verbindung.' }));
+      if (!res.ok) throw new Error(res.error || 'Hochladen hat nicht geklappt.');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      avEl.classList.remove('busy');
+      e.target.value = '';
+    }
+  });
+  const close = () => { saveName(); o.classList.remove('open'); setTimeout(() => o.remove(), 300); };
+  $$('[data-close]', o).forEach((b) => b.addEventListener('click', close));
+  syncProfile();
+}
+
+function syncProfile() {
+  const o = $('#sheet');
+  if (!o) return;
+  const p = me();
+  if (!p || !S.profileOptions) { o.remove(); return; }
+  const avEl = $('#pfav', o);
+  avEl.style.setProperty('--c', p.color);
+  const inner = avInner(p);
+  if (avEl.dataset.inner !== inner) { avEl.innerHTML = inner; avEl.dataset.inner = inner; }
+  $('#pfclear', o).hidden = !p.avatarUrl;
+  $$('[data-emo]', o).forEach((b) => b.classList.toggle('on', !p.avatarUrl && b.dataset.emo === p.avatar));
+  $$('[data-col]', o).forEach((b) => b.classList.toggle('on', b.dataset.col === p.color));
+  const name = $('#pfname', o);
+  if (document.activeElement !== name) name.value = p.name;
+}
+
 // Intro vor jeder Runde
 const PF_INTRO = {
   social: 'Ihr schreibt einen Post. Jemand anderes hängt den Hashtag dran.',
@@ -1110,12 +1246,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') keepAwake();
 });
 
-const saved = store.get('rr-session', sessionStorage);
+// Zuletzt besuchten Raum wieder betreten (auch nach Tab schließen, bis zu 6 Stunden)
+const saved = store.get('rr-session');
 const urlCode = new URLSearchParams(location.search).get('r');
 if (saved) {
   try {
     const s = JSON.parse(saved);
-    if (!urlCode || urlCode.toUpperCase() === s.code) startSession(s.code, s.name, s.audience);
+    const fresh = Date.now() - (s.at || 0) < 6 * 60 * 60 * 1000;
+    if (fresh && (!urlCode || urlCode.toUpperCase() === s.code)) startSession(s.code, s.name, s.audience);
     else renderHome();
   } catch { renderHome(); }
 } else {

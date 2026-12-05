@@ -7,8 +7,9 @@ export const MAX_PLAYERS = 8;
 export const MAX_AUDIENCE = 10000;
 export const TOTAL_ROUNDS = 4;
 
-const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B'];
-const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖', '🐝', '🐧', '🦝', '🐌', '🦩', '🐳'];
+export const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B', '#F5F5FF', '#C9A27E', '#7C6CFF', '#2ED47A'];
+export const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖', '🐝', '🐧', '🦝', '🐌', '🦩', '🐳',
+  '🐱', '🐶', '🐷', '🐵', '🐨', '🐯', '🦁', '🐮', '🐰', '🐻', '🐲', '👽', '🤖', '👻', '💀', '🤡', '🎃', '🍕', '🌵', '🍄', '🔥', '⭐'];
 // Sekunden pro Phase
 // Standardzeiten in Sekunden. 0 heißt: kein Zeitlimit (beim Aufdecken: Host tippt weiter).
 export const DEFAULT_TIMES = { answer: 80, twist: 80, vote: 40, photo: 60, reveal: 10 };
@@ -20,7 +21,7 @@ export const TEXT_LENGTHS = {
 };
 export const MAX_SWAPS = 3; // Frage wechseln pro Runde
 // So lange darf jemand weg sein (Handy gesperrt, App gewechselt), ohne Platz oder Host-Rolle zu verlieren
-export const RECONNECT_GRACE_MS = 90 * 1000;
+export const RECONNECT_GRACE_MS = 3 * 60 * 1000;
 
 export const TIME_OPTIONS = {
   answer: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
@@ -279,6 +280,36 @@ export class Game {
     if (!this.player(targetId)) return false;
     this.players = this.players.filter((p) => p.id !== targetId);
     this.kicked.add(targetId);
+    return true;
+  }
+
+  // Öffentliches Aussehen einer Person (Name, Farbe, Emoji oder eigenes Bild)
+  face(p) {
+    return { id: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl || null };
+  }
+
+  // Profil anpassen: Name, Emoji, Farbe; eigenes Bild setzt der Worker über setAvatarUrl
+  canEditProfile() { return this.phase === 'lobby' || this.phase === 'end'; }
+
+  updateProfile(id, patch = {}) {
+    const p = this.player(id);
+    if (!p) return;
+    if (!this.canEditProfile()) throw new Error('Dein Profil kannst du in der Lobby ändern.');
+    if (typeof patch.name === 'string') {
+      const name = clean(patch.name, 16);
+      if (!name) throw new Error('Gib dir einen Namen.');
+      if (this.players.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new Error('Den Namen hat schon jemand.');
+      p.name = name;
+    }
+    if (AVATARS.includes(patch.avatar)) { p.avatar = patch.avatar; p.avatarUrl = null; }
+    if (COLORS.includes(patch.color)) p.color = patch.color;
+    if (patch.clearPhoto) p.avatarUrl = null;
+  }
+
+  setAvatarUrl(id, url) {
+    const p = this.player(id);
+    if (!p || !this.canEditProfile()) return false;
+    p.avatarUrl = url;
     return true;
   }
 
@@ -635,7 +666,7 @@ export class Game {
     const v = this.player(x.victimId);
     const out = {
       id: x.id, platform: x.platform,
-      victim: { id: v.id, name: v.name, color: v.color, avatar: v.avatar },
+      victim: this.face(v),
       answer: x.censored ? null : x.answer,
       twist: x.censored ? null : x.twist,
       photo: x.censored ? null : x.photo,
@@ -643,9 +674,9 @@ export class Game {
     };
     if (withTwister) {
       const t = this.player(x.twisterId);
-      out.twister = { id: t.id, name: t.name, color: t.color, avatar: t.avatar };
+      out.twister = this.face(t);
       out.prompt = x.prompt;
-      out.voters = x.votes.map((vid) => this.player(vid)).filter(Boolean).map((p) => ({ name: p.name, avatar: p.avatar, color: p.color }));
+      out.voters = x.votes.map((vid) => this.player(vid)).filter(Boolean).map((p) => this.face(p));
       out.audienceVotes = x.audienceVotes.length;
     }
     return out;
@@ -682,11 +713,12 @@ export class Game {
       settings: this.settings,
       minPlayers: MIN_PLAYERS,
       timeOptions: this.phase === 'lobby' ? TIME_OPTIONS : undefined,
+      profileOptions: this.canEditProfile() ? { avatars: AVATARS, colors: COLORS } : undefined,
       textLengths: this.phase === 'lobby' ? Object.entries(TEXT_LENGTHS).map(([id, v]) => ({ id, name: v.name, answer: v.answer })) : undefined,
       categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score,
+        ...this.face(p), score: p.score,
         connected: p.connected, done: this.doneFor(p),
       })),
       audienceCount: this.audience.size,
@@ -712,7 +744,7 @@ export class Game {
         const victim = this.player(it.victimId);
         view.task = {
           type: 'twist', answer: it.answer, photo: it.photo, twist: it.twist, done: !!it.twist,
-          victim: { name: victim.name, color: victim.color, avatar: victim.avatar },
+          victim: this.face(victim),
           stars: it.stars, max: this.twistMax(it.platform),
         };
       }
@@ -740,7 +772,7 @@ export class Game {
     }
     if (this.phase === 'end') {
       view.ranking = [...this.players].sort((a, b) => b.score - a.score)
-        .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, score: p.score }));
+        .map((p) => ({ ...this.face(p), score: p.score }));
     }
     return view;
   }
