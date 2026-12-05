@@ -60,8 +60,44 @@ export class Room {
     this.env = env;
     this.game = null;
     this.sockets = new Map(); // WebSocket -> Spieler-ID
-    this.photos = new Map();  // hochgeladene Fotos fürs Finale
-    this.idleTimer = null;
+    this.photos = new Map();  // Zwischenspeicher für hochgeladene Fotos
+    this.saveTimer = null;
+    // Spielstand aus dem Speicher holen: so überlebt ein Raum Deploys und Neustarts
+    state.blockConcurrencyWhile(async () => {
+      const saved = await state.storage.get('game');
+      if (saved) this.game = Game.fromJSON(saved, this.gameOpts());
+    });
+  }
+
+  gameOpts() {
+    return { onChange: () => this.broadcast() };
+  }
+
+  // Gebündelt speichern, damit nicht jeder Tastendruck einen Schreibvorgang auslöst
+  persist() {
+    if (this.saveTimer || !this.game) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      if (this.game) this.state.storage.put('game', this.game.toJSON());
+    }, 400);
+  }
+
+  async wipe() {
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.game = null;
+    this.photos.clear();
+    await this.state.storage.deleteAll();
+  }
+
+  async clearPhotos() {
+    this.photos.clear();
+    const keys = [...(await this.state.storage.list({ prefix: 'photo:' })).keys()];
+    if (keys.length) await this.state.storage.delete(keys);
+  }
+
+  // Wird 20 Minuten nach dem letzten Verlassen ausgelöst
+  async alarm() {
+    if (this.sockets.size === 0) await this.wipe(); // Raumcode wird wieder frei
   }
 
   async fetch(request) {
@@ -69,8 +105,9 @@ export class Room {
 
     if (url.pathname === '/init') {
       if (this.game) return new Response('belegt', { status: 409 });
-      this.game = new Game(url.searchParams.get('code'), { onChange: () => this.broadcast() });
-      this.photos.clear();
+      await this.wipe();
+      this.game = new Game(url.searchParams.get('code'), this.gameOpts());
+      await this.state.storage.put('game', this.game.toJSON());
       this.armIdle();
       return new Response('ok');
     }
@@ -86,14 +123,22 @@ export class Room {
       if (!type) return json({ error: 'Das ist kein Foto, das wir lesen können.' }, 415);
       const key = crypto.randomUUID();
       this.photos.set(key, { buf, type });
-      this.game.setUploadedPhoto(pid, `/img/${this.game.code}/${key}`);
+      await this.state.storage.put(`photo:${key}`, { buf, type });
+      const late = this.game.phase !== 'answer';
+      if (!this.game.setUploadedPhoto(pid, `/img/${this.game.code}/${key}`, url.searchParams.get('confirm') === '1')) {
+        return json({ error: 'Gerade kannst du kein Foto hochladen.' }, 409);
+      }
       this.broadcast();
-      return json({ ok: true });
+      return json({ ok: true, late });
     }
 
     const img = url.pathname.match(/^\/img\/[A-Za-z]{4}\/([\w-]+)$/);
     if (img) {
-      const photo = this.photos.get(img[1]);
+      let photo = this.photos.get(img[1]);
+      if (!photo) {
+        photo = await this.state.storage.get(`photo:${img[1]}`);
+        if (photo) this.photos.set(img[1], photo);
+      }
       if (!photo) return new Response('Nicht gefunden', { status: 404 });
       return new Response(photo.buf, {
         headers: { 'content-type': photo.type, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' },
@@ -118,13 +163,7 @@ export class Room {
   }
 
   armIdle() {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = null;
-    if (this.sockets.size === 0) {
-      this.idleTimer = setTimeout(() => {
-        if (this.sockets.size === 0) { this.game = null; this.photos.clear(); } // Raumcode wird wieder frei
-      }, ROOM_IDLE_MS);
-    }
+    if (this.sockets.size === 0) this.state.storage.setAlarm(Date.now() + ROOM_IDLE_MS);
   }
 
   send(ws, data) {
@@ -150,14 +189,16 @@ export class Room {
         switch (msg.t) {
           case 'settings': g.updateSettings(id, msg.patch || {}); break;
           case 'start': g.start(id); break;
-          case 'submit': g.submit(id, msg.text, msg.expect); break;
+          case 'submit':
+            if (g.submit(id, msg.text, msg.expect) === 'late') this.send(ws, { type: 'info', msg: 'Knapp! Deine Antwort zählt noch.' });
+            break;
           case 'swap': g.swapQuestion(id, msg.expect); break;
-          case 'photo': g.pickPhoto(id, msg.index); break;
+          case 'photo': g.pickPhoto(id, msg.index, msg.expect, !!msg.upload); break;
           case 'vote': g.vote(id, msg.itemId); break;
           case 'next': g.next(id, msg.expect); break;
           case 'censor': g.censor(id, msg.itemId); break;
-          case 'again': g.playAgain(id); if (g.phase === 'lobby') this.photos.clear(); break;
-          case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); return; // kein Broadcast nötig
+          case 'again': g.playAgain(id); if (g.phase === 'lobby') this.clearPhotos(); break;
+          case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); this.persist(); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
           case 'close':
             g.requireHost(id);
@@ -203,13 +244,12 @@ export class Room {
     this.sockets.clear();
     if (this.game?.timer) this.game.cancel(this.game.timer);
     if (this.game) this.game.seq++;
-    this.game = null;
-    this.photos.clear();
-    this.armIdle();
+    this.wipe();
   }
 
   broadcast() {
     if (!this.game) return;
+    this.persist();
     for (const [ws, id] of this.sockets) {
       this.send(ws, { type: 'state', state: this.game.viewFor(id) });
     }

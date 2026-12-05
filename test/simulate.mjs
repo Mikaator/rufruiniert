@@ -164,7 +164,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(v.task.options.every((o) => o.url.startsWith('https://picsum.photos/seed/')));
   assert.equal(new Set(v.task.options.map((o) => o.url)).size, 5);
   assert.ok(g.canUpload('a'));
-  assert.ok(g.setUploadedPhoto('a', '/img/TEST/x'));
+  assert.ok(g.setUploadedPhoto('a', '/img/TEST/x', true));
   assert.ok(!g.canUpload('a'));
   g.pickPhoto('b', 4); g.pickPhoto('c', 2); g.pickPhoto('d', 99);
   assert.equal(g.phase, 'twist');
@@ -212,7 +212,8 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   g.start('a');
   g.draft('a', 'meine Antwort', undefined, { phase: 'answer', round: 1 });
   until('twist');
-  assert.throws(() => g.submit('a', 'meine Antwort', { phase: 'answer', round: 1 }), /Zu spät/);
+  assert.equal(g.submit('a', 'meine Antwort', { phase: 'answer', round: 1 }), 'late');
+  assert.throws(() => g.submit('a', 'x', { phase: 'answer', round: 0 }), /Zu spät/);
   g.draft('a', 'alter Entwurf', undefined, { phase: 'answer', round: 1 });
   const mine = g.items.find((x) => x.twisterId === 'a');
   assert.equal(mine.twist, null);
@@ -298,5 +299,83 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(app.includes(`const APP_VERSION = '${VERSION}'`), 'APP_VERSION passt nicht zu src/version.js');
   assert.ok(html.includes(`app.js?v=${VERSION}`) && html.includes(`style.css?v=${VERSION}`), 'Cache-Version in index.html passt nicht');
   console.log(`✓ Version ${VERSION} überall gleich`);
+}
+// Neustart (Deploy) mitten im Spiel: Stand bleibt, Timer läuft weiter
+{
+  const { g, advance } = makeGame(21);
+  ['a', 'b', 'c', 'd'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { categories: ['geheim'] });
+  g.start('a');
+  const ex = { phase: 'answer', round: 1 };
+  ['a', 'b', 'c', 'd'].forEach((id) => g.submit(id, `Antwort ${id}`, ex));
+  g.draft('b', 'halber Twist', undefined, { phase: 'twist', round: 1 });
+  advance(20 * 1000);
+  const saved = JSON.parse(JSON.stringify(g.toJSON()));
+  // neue Instanz wie nach einem Deploy
+  const { Game } = await import('../src/game.js');
+  let t = 1e6; const q = [];
+  const h = new Game('X', {});
+  const g2 = Game.fromJSON(saved, {
+    now: () => t,
+    schedule: (ms, fn) => { const j = { at: t + ms, fn }; q.push(j); return j; },
+    cancel: (j) => { const i = q.indexOf(j); if (i >= 0) q.splice(i, 1); },
+  });
+  assert.equal(g2.phase, 'twist');
+  assert.equal(g2.hostId, 'a');
+  assert.ok(g2.players.every((p) => !p.connected));
+  assert.deepEqual(g2.settings.categories, ['geheim']);
+  assert.equal(g2.items.find((x) => x.victimId === 'a').answer, 'Antwort a');
+  g2.join('a', 'a'); g2.join('b', 'b');
+  assert.equal(g2.hostId, 'a');
+  // Timer feuert: Twist-Entwurf von b wird genommen
+  q.sort((x, y) => x.at - y.at);
+  const timer = q.find((j) => j.at - t < 80 * 1000 && j.at - t > 0);
+  assert.ok(timer, 'Timer wurde wieder gestellt');
+  t = timer.at; timer.fn();
+  assert.equal(g2.phase, 'reveal');
+  assert.ok(['halber Twist', '#HalberTwist'].includes(g2.items.find((x) => x.twisterId === 'b').twist));
+  console.log('✓ Neustart mitten im Spiel: Stand, Host, Entwürfe und Timer bleiben');
+}
+// Spät angekommen: Antwort und Foto zählen noch, solange nicht verdreht
+{
+  const { g, until } = makeGame(22);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.start('a');
+  const ex = { phase: 'answer', round: 1 };
+  g.submit('b', 'b fertig', ex);
+  g.draft('a', 'halb', undefined, ex);
+  until('twist');
+  assert.equal(g.items.find((x) => x.victimId === 'a').answer, 'halb');
+  assert.equal(g.submit('a', 'halb fertig und jetzt komplett', ex), 'late');
+  assert.equal(g.items.find((x) => x.victimId === 'a').answer, 'halb fertig und jetzt komplett');
+  // b hatte normal abgeschickt: späte Nachricht ändert nichts
+  g.submit('b', 'anders', ex);
+  assert.equal(g.items.find((x) => x.victimId === 'b').answer, 'b fertig');
+  // c wird verdreht, danach ist Nachreichen vorbei
+  const itC = g.items.find((x) => x.victimId === 'c');
+  g.submit(itC.twisterId, 'Twist', { phase: 'twist', round: 1 });
+  assert.throws(() => g.submit('c', 'zu spät', ex), /schon verdreht/);
+  console.log('✓ Knapp zu spät: Antwort zählt noch, bis sie verdreht wurde');
+}
+{
+  const { g, until } = makeGame(23);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.start('a');
+  g.platforms[0] = 'photo'; g.round = 0; g.startRound();
+  const ex = { phase: 'answer', round: 1 };
+  // Upload fertig, aber nicht bestätigt: wird bei Zeitablauf genommen
+  g.setUploadedPhoto('a', '/img/T/a');
+  assert.equal(g.viewFor('a').task.uploaded, '/img/T/a');
+  // b lädt noch hoch, als die Zeit abläuft
+  until('twist');
+  assert.equal(g.items.find((x) => x.victimId === 'a').photo.url, '/img/T/a');
+  assert.ok(g.canUpload('b'));
+  assert.ok(g.setUploadedPhoto('b', '/img/T/b'));
+  assert.equal(g.items.find((x) => x.victimId === 'b').photo.url, '/img/T/b');
+  assert.ok(!g.canUpload('b'));
+  // c bestätigt ein Zufallsfoto knapp zu spät
+  g.pickPhoto('c', 3, ex);
+  assert.equal(g.items.find((x) => x.victimId === 'c').photo, g.items.find((x) => x.victimId === 'c').photoOptions[3]);
+  console.log('✓ Fotos: Upload zählt auch unbestätigt und knapp nach Ablauf');
 }
 console.log('Alles grün.');

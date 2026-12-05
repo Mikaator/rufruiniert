@@ -102,6 +102,71 @@ export class Game {
     return token;
   }
 
+  // ---------- Speichern & Wiederherstellen (überlebt Deploys) ----------
+  toJSON() {
+    return {
+      v: 1,
+      code: this.code,
+      players: this.players,
+      audience: [...this.audience.values()],
+      hostId: this.hostId,
+      creatorId: this.creatorId || null,
+      settings: this.settings,
+      kicked: [...this.kicked],
+      phase: this.phase,
+      round: this.round,
+      platforms: this.platforms,
+      items: this.items,
+      usedPrompts: [...this.usedPrompts],
+      usedPhotos: [...this.usedPhotos],
+      deadline: this.deadline,
+      revealIndex: this.revealIndex,
+      results: this.results,
+      audienceFavorite: this.audienceFavorite,
+      scoreBefore: this.scoreBefore || null,
+    };
+  }
+
+  static fromJSON(d, opts = {}) {
+    const g = new Game(d.code, opts);
+    g.players = d.players || [];
+    g.audience = new Map((d.audience || []).map((a) => [a.id, a]));
+    g.hostId = d.hostId;
+    g.creatorId = d.creatorId || undefined;
+    g.settings = { ...g.settings, ...d.settings, times: { ...DEFAULT_TIMES, ...(d.settings?.times || {}) } };
+    g.kicked = new Set(d.kicked || []);
+    g.phase = d.phase;
+    g.round = d.round;
+    g.platforms = d.platforms || [];
+    g.items = d.items || [];
+    g.usedPrompts = new Set(d.usedPrompts || []);
+    g.usedPhotos = new Set(d.usedPhotos || []);
+    g.deadline = d.deadline;
+    g.revealIndex = d.revealIndex;
+    g.results = d.results;
+    g.audienceFavorite = d.audienceFavorite || [];
+    g.scoreBefore = d.scoreBefore || undefined;
+    g.resumeAfterRestart();
+    return g;
+  }
+
+  // Nach einem Neustart: alle gelten als „kurz weg“, bis sie sich neu verbinden,
+  // und der Timer läuft mit der ursprünglichen Endzeit weiter.
+  resumeAfterRestart() {
+    for (const p of this.players) if (p.connected) this.markAway(p.id);
+    this.audience.clear(); // Publikum verbindet sich einfach neu
+    if (this.deadline && ['answer', 'twist', 'reveal', 'vote'].includes(this.phase)) {
+      const token = ++this.seq;
+      const ms = Math.max(1500, this.deadline - this.now());
+      this.deadline = this.now() + ms;
+      this.timer = this.schedule(ms, () => {
+        if (token !== this.seq) return;
+        this.onTimeout();
+        this.onChange();
+      });
+    }
+  }
+
   later(ms, fn) {
     const token = this.seq;
     this.schedule(ms, () => {
@@ -164,12 +229,16 @@ export class Game {
   // Platz und Host-Rolle bleiben für RECONNECT_GRACE_MS erhalten.
   leave(id) {
     if (this.audience.has(id)) { this.audience.delete(id); return; }
+    if (!this.player(id)) return;
+    this.markAway(id);
+    if (this.phase === 'vote') this.checkVotesDone();
+  }
+
+  markAway(id) {
     const p = this.player(id);
-    if (!p) return;
     p.connected = false;
     const since = this.now();
     p.awaySince = since;
-    if (this.phase === 'vote') this.checkVotesDone();
     this.schedule(RECONNECT_GRACE_MS, () => {
       const q = this.player(id);
       if (!q || q.connected || q.awaySince !== since) return; // ist zurück
@@ -325,7 +394,29 @@ export class Game {
     return expect.revealIndex == null || expect.revealIndex === this.revealIndex;
   }
 
+  // Antwort kam knapp nach Ablauf der Zeit: zählt noch, solange niemand sie verdreht hat
+  isLateAnswer(expect) {
+    return !!expect && expect.phase === 'answer' && this.phase === 'twist' && expect.round === this.round;
+  }
+
+  lateItem(id) {
+    const item = this.items.find((x) => x.victimId === id);
+    if (!item) return null;
+    if (item.twist) throw new Error('Zu spät – deine Antwort wurde schon verdreht. Dein letzter Stand zählt.');
+    return item;
+  }
+
   submit(id, text, expect) {
+    if (this.isLateAnswer(expect)) {
+      const item = this.lateItem(id);
+      if (!item || item.platform === FINAL_PLATFORM || item.answerConfirmed) return 'late';
+      const t = clean(text, this.answerMax());
+      if (!t) return 'late';
+      item.answer = t;
+      item.answerConfirmed = true;
+      item.autoFilled = false;
+      return 'late';
+    }
     if (!this.isCurrent(expect)) throw new Error('Zu spät – die Zeit war schon um. Dein letzter Stand wurde genommen.');
     if (this.phase === 'answer') {
       const item = this.items.find((x) => x.victimId === id);
@@ -333,6 +424,7 @@ export class Game {
       const t = clean(text, this.answerMax());
       if (!t) throw new Error('Schreib erst etwas.');
       item.answer = t;
+      item.answerConfirmed = true;
       if (this.items.every((x) => x.answer)) this.toTwist();
     } else if (this.phase === 'twist') {
       const item = this.items.find((x) => x.twisterId === id);
@@ -352,7 +444,7 @@ export class Game {
       const item = this.items.find((x) => x.victimId === id);
       if (!item) return;
       if (item.platform === FINAL_PLATFORM) {
-        if (Number.isInteger(photo) && photo >= 0 && photo < item.photoOptions.length) item.photoDraft = photo;
+        if (Number.isInteger(photo) && photo >= 0 && photo < item.photoOptions.length) item.photoDraft = { index: photo };
       } else if (!item.answer) {
         item.draft = clean(text, this.answerMax());
       }
@@ -365,35 +457,55 @@ export class Game {
     }
   }
 
-  pickPhoto(id, index) {
-    if (this.phase !== 'answer') return;
-    const item = this.items.find((x) => x.victimId === id);
-    if (!item || item.platform !== FINAL_PLATFORM || item.photo) return;
-    const i = Number.isInteger(index) && index >= 0 && index < item.photoOptions.length ? index : 0;
-    item.photo = item.photoOptions[i];
-    if (this.items.every((x) => x.photo)) this.toTwist();
+  // Foto bestätigen: Zufallsfoto (index) oder das schon hochgeladene eigene Foto (upload)
+  pickPhoto(id, index, expect, upload = false) {
+    const late = this.isLateAnswer(expect);
+    if (!late && !this.isCurrent(expect)) return;
+    if (!late && this.phase !== 'answer') return;
+    const item = late ? this.lateItem(id) : this.items.find((x) => x.victimId === id);
+    if (!item || item.platform !== FINAL_PLATFORM || item.photoConfirmed) return;
+    if (upload) {
+      if (!item.photoDraft?.url) return;
+      item.photo = { url: item.photoDraft.url, own: true };
+    } else {
+      const i = Number.isInteger(index) && index >= 0 && index < item.photoOptions.length ? index : 0;
+      item.photo = item.photoOptions[i];
+    }
+    item.photoConfirmed = true;
+    item.autoFilled = false;
+    if (!late && this.items.every((x) => x.photo)) this.toTwist();
   }
 
-  // Eigenes Foto aus der Galerie (vom Worker gespeichert, hier nur die URL)
+  // Eigenes Foto aus der Galerie (vom Worker gespeichert, hier nur die URL).
+  // Geht auch noch kurz nach Ablauf der Zeit, solange niemand das Foto verdreht hat.
   canUpload(id) {
-    if (this.phase !== 'answer') return false;
     const item = this.items.find((x) => x.victimId === id);
-    return !!(item && item.platform === FINAL_PLATFORM && !item.photo);
+    if (!item || item.platform !== FINAL_PLATFORM || item.photoConfirmed) return false;
+    if (this.phase === 'answer') return true;
+    return this.phase === 'twist' && !item.twist;
   }
 
-  setUploadedPhoto(id, url) {
+  setUploadedPhoto(id, url, confirm = false) {
     if (!this.canUpload(id)) return false;
     const item = this.items.find((x) => x.victimId === id);
-    item.photo = { url, own: true };
-    if (this.items.every((x) => x.photo)) this.toTwist();
+    if (this.phase === 'twist' || confirm) {
+      // spät angekommen oder direkt bestätigt: sofort übernehmen
+      item.photo = { url, own: true };
+      item.photoConfirmed = true;
+      item.autoFilled = false;
+      if (this.phase === 'answer' && this.items.every((x) => x.photo)) this.toTwist();
+    } else {
+      item.photoDraft = { url }; // hochgeladen, aber noch nicht bestätigt
+    }
     return true;
   }
 
   toTwist() {
     for (const item of this.items) {
       if (item.platform === FINAL_PLATFORM && !item.photo) {
-        item.photo = item.photoOptions[item.photoDraft ?? 0];
-        item.autoFilled = item.photoDraft == null;
+        const d = item.photoDraft;
+        item.photo = d?.url ? { url: d.url, own: true } : item.photoOptions[d?.index ?? 0];
+        item.autoFilled = !d;
       }
       if (item.platform !== FINAL_PLATFORM && !item.answer) {
         item.answer = item.draft || pick(FALLBACK.answers[item.platform], this.rand);
@@ -590,7 +702,7 @@ export class Game {
       const it = this.items.find((x) => x.victimId === id);
       if (it) {
         view.task = it.platform === FINAL_PLATFORM
-          ? { type: 'photo', options: it.photoOptions, picked: it.photo, done: !!it.photo }
+          ? { type: 'photo', options: it.photoOptions, picked: it.photo, done: !!it.photoConfirmed, uploaded: it.photoDraft?.url || null }
           : { type: 'answer', prompt: it.prompt, category: CATEGORIES.find((c) => c.id === it.category) || null, answer: it.answer, done: !!it.answer, max: this.answerMax(), swapsLeft: MAX_SWAPS - (it.swaps || 0) };
       }
     }

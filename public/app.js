@@ -45,12 +45,23 @@ function connect() {
     if (msg.type === 'state') {
       S = msg.state;
       offset = S.serverNow - Date.now();
-      const nb = $('#newver');
-      if (S.version && S.version !== APP_VERSION) {
+      // Neue Version erst übernehmen, wenn gerade nicht gespielt wird (Lobby oder Spielende)
+      if (S.version && S.version !== APP_VERSION && ['lobby', 'end'].includes(S.phase) && !window.__updating) {
+        window.__updating = true;
+        const nb = $('#newver');
         nb.hidden = false;
-        nb.textContent = `Neue Version ${S.version} da – tippen zum Neuladen`;
-      } else nb.hidden = true;
+        // Nur einmal automatisch neu laden, damit es keine Endlosschleife gibt
+        if (store.get('rr-upd', sessionStorage) !== S.version) {
+          store.set('rr-upd', S.version, sessionStorage);
+          nb.textContent = `Update auf Version ${S.version} …`;
+          setTimeout(() => location.reload(), 1200);
+        } else {
+          nb.textContent = `Version ${S.version} ist da – tippen zum Neuladen`;
+        }
+      }
       render();
+    } else if (msg.type === 'info') {
+      toast(msg.msg);
     } else if (msg.type === 'error') {
       toast(msg.msg);
       if (msg.fatal) { fatal = true; leave(msg.code === 'kicked' || msg.code === 'closed'); toast(msg.msg); }
@@ -384,11 +395,12 @@ const screens = {
     return `${topbar({ timer: false })}<div class="body">
       <section class="join-card">
         <div class="qr" id="qr" role="img" aria-label="QR-Code zum Beitreten"></div>
-        <div>
-          <p>Kamera auf den QR-Code halten oder auf ${esc(location.host)} diesen Code eingeben:</p>
+        <div class="jc-code">
+          <span class="jc-label">Raumcode</span>
           <div class="bigcode">${esc(S.code)}</div>
           <button class="mini-btn" data-act="share">Einladung teilen</button>
         </div>
+        <p class="jc-help">QR-Code mit der Handykamera scannen oder auf <b>${esc(location.host)}</b> den Raumcode eingeben.</p>
       </section>
       <section>
         <h2 id="pcount">Spieler ${humans.length}/${S.maxPlayers}</h2>
@@ -458,9 +470,9 @@ const screens = {
         <p class="secret">Jemand anderes schreibt gleich die Bildunterschrift – in deinem Namen.</p></div>
         <div class="photo-grid" id="pgrid">
           ${t.options.map((o, i) => `<button class="pg-item" data-photo="${i}" aria-label="Zufallsfoto ${i + 1}"><img src="${esc(o.url)}" alt="" decoding="async" onerror="this.remove()"></button>`).join('')}
-          <label class="pg-item pg-upload" id="pgup">
+          <label class="pg-item pg-upload ${t.uploaded ? 'has' : ''}" id="pgup">
             <input type="file" accept="image/*" id="pfile" hidden>
-            <span class="pg-up-inner"><span class="ico">🖼️</span>Aus Galerie</span>
+            ${t.uploaded ? `<img src="${esc(t.uploaded)}" alt="Dein Foto"><span class="pg-tag">Dein Foto ✓</span>` : '<span class="pg-up-inner"><span class="ico">🖼️</span>Aus Galerie</span>'}
           </label>
         </div>
         <div class="actions"><button class="btn" data-act="photo-ok" id="photook" disabled>Foto auswählen</button></div>
@@ -652,6 +664,19 @@ function live() {
     const hw = $('#hostwait');
     if (hw && S.you.role === 'player') hw.textContent = `Du bist drin. ${S.hostName || 'Der Host'} startet gleich.`;
   }
+  // Wenn jemand knapp zu spät nachreicht, sieht der Verdreher die neue Version sofort
+  if (S.phase === 'twist' && S.task && !S.task.done) {
+    const pv = $('#preview');
+    if (pv) {
+      const a = $('.ans', pv);
+      if (a && S.task.answer && !a.classList.contains('photo') && a.textContent !== S.task.answer) {
+        a.textContent = S.task.answer;
+        a.animate([{ background: 'var(--yellow)' }, { background: 'transparent' }], { duration: 900 });
+      }
+      const img = $('.photo img', pv);
+      if (img && S.task.photo && img.getAttribute('src') !== S.task.photo.url) img.src = S.task.photo.url;
+    }
+  }
   const dl = $('#donelist');
   if (dl) {
     S.players.forEach((p, i) => { const li = dl.children[i]; if (li) li.classList.toggle('done', p.done); });
@@ -687,12 +712,6 @@ function tick() {
       txt.dataset.flushed = '1';
       send({ t: 'draft', text: txt.value, expect: expect() });
     }
-    // Bei 0 Sekunden nichts mehr annehmen, bis die nächste Phase da ist
-    if (left <= 0 && !txt.disabled) {
-      txt.disabled = true;
-      const btn = $('[data-act="submit"]');
-      if (btn) { btn.disabled = true; btn.textContent = 'Zeit um – dein Stand zählt'; }
-    }
   }
   if (S.phase !== 'reveal' && secs <= 5 && secs > 0 && secs !== tick.last) sfx.tick();
   tick.last = secs;
@@ -715,22 +734,53 @@ function bind() {
       const file = pfile.files && pfile.files[0];
       if (!file) return;
       const tile = $('#pgup');
+      const ok = $('#photook');
       tile.classList.add('busy');
-      try {
+      $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === tile));
+      ok.disabled = true; ok.textContent = 'Foto wird hochgeladen …';
+      // Sofort hochladen – zählt auch, wenn die Zeit abläuft, bevor du bestätigst
+      const job = (async () => {
         const blob = await shrinkPhoto(file);
         if (!blob) throw new Error('Das Foto konnte nicht gelesen werden.');
-        if (photoChoice && photoChoice.url) URL.revokeObjectURL(photoChoice.url);
-        photoChoice = { blob, url: URL.createObjectURL(blob) };
-        tile.innerHTML = `<img src="${photoChoice.url}" alt="Dein Foto"><span class="pg-tag">Dein Foto</span>`;
-        tile.appendChild(pfile);
-        $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === tile));
-        const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Eigenes Foto hochladen';
+        const preview = URL.createObjectURL(blob);
+        if (tile.isConnected) {
+          tile.innerHTML = `<img src="${preview}" alt="Dein Foto"><span class="pg-tag">Lädt hoch …</span>`;
+          tile.appendChild(pfile);
+        }
+        const res = window.__fakeUpload
+          ? await window.__fakeUpload(blob)
+          : await fetch(`/api/photo/${S.code}?pid=${encodeURIComponent(myId)}`, { method: 'POST', body: blob, headers: { 'content-type': 'image/jpeg' } })
+            .then((r) => r.json()).catch(() => ({ error: 'Hochladen hat nicht geklappt. Prüf deine Verbindung.' }));
+        if (!res.ok) throw new Error(res.error || 'Hochladen hat nicht geklappt.');
+        if (res.late) toast('Knapp! Dein Foto zählt noch.');
+        return true;
+      })();
+      photoChoice = { job };
+      try {
+        await job;
+        const tag = $('#pgup .pg-tag');
+        if (tag) tag.textContent = 'Dein Foto ✓';
+        if (ok.isConnected) { ok.disabled = false; ok.textContent = 'Eigenes Foto nehmen'; }
       } catch (err) {
-        toast(err.message || 'Das Foto konnte nicht gelesen werden.');
+        toast(err.message);
+        photoChoice = null;
+        if (ok.isConnected) { ok.disabled = false; ok.textContent = 'Foto auswählen'; }
+        if (tile.isConnected) tile.innerHTML = '<span class="pg-up-inner"><span class="ico">🖼️</span>Nochmal versuchen</span>', tile.appendChild(pfile);
       } finally {
         tile.classList.remove('busy');
       }
     });
+    // Schon hochgeladenes Foto (z. B. nach Neuladen) direkt auswählbar
+    if (S.task?.uploaded) {
+      $('#pgup').addEventListener('click', (e) => {
+        if (e.target === pfile) return;
+        if (photoChoice && photoChoice.job) return;
+        e.preventDefault();
+        photoChoice = { job: Promise.resolve(true) };
+        $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x.id === 'pgup'));
+        const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Eigenes Foto nehmen';
+      });
+    }
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
   $$('[data-len]').forEach((b) => b.addEventListener('click', () => {
@@ -810,7 +860,6 @@ async function act(name, el) {
     case 'submit': {
       const v = $('#txt')?.value.trim();
       if (!v) { toast('Schreib erst etwas.'); $('#txt')?.focus(); return; }
-      if (timeLeft() <= 0) { toast('Die Zeit ist um – dein letzter Stand wird genommen.'); return; }
       vibrate(25);
       send({ t: 'submit', text: v, expect: expect() });
       sfx.send();
@@ -821,17 +870,13 @@ async function act(name, el) {
     case 'photo-ok': {
       if (photoChoice === null) return;
       vibrate(25); sfx.send();
-      if (typeof photoChoice === 'number') { send({ t: 'photo', index: photoChoice }); break; }
-      el.disabled = true; el.textContent = 'Wird hochgeladen …';
+      if (typeof photoChoice === 'number') { send({ t: 'photo', index: photoChoice, expect: expect() }); break; }
+      const tag = expect();
+      el.disabled = true; el.textContent = 'Wird übernommen …';
       try {
-        const res = window.__fakeUpload
-          ? await window.__fakeUpload(photoChoice.blob)
-          : await fetch(`/api/photo/${S.code}?pid=${encodeURIComponent(myId)}`, { method: 'POST', body: photoChoice.blob, headers: { 'content-type': 'image/jpeg' } }).then((r) => r.json());
-        if (!res.ok) throw new Error(res.error);
-      } catch (err) {
-        toast(err.message || 'Hochladen hat nicht geklappt. Versuch es nochmal.');
-        el.disabled = false; el.textContent = 'Eigenes Foto hochladen';
-      }
+        await photoChoice.job;
+        send({ t: 'photo', upload: true, expect: tag });
+      } catch { /* Fehler wurde schon angezeigt */ }
       break;
     }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
