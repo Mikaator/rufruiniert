@@ -497,3 +497,11 @@ body.stage-dark .timer::before { background: var(--ink); }
 /* Raum schließen */
 .btn.ghost.danger { color: #FFB3CB; border-color: rgba(255,61,127,.5); }
 .btn.ghost.danger.armed { background: var(--pink); color: #fff; border-color: var(--ink); }
+
+/* Letzte fünf Sekunden: roter, pulsierender Rand */
+#edge {
+  position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; transition: opacity .25s;
+  box-shadow: inset 0 0 0 4px #FF2D55, inset 0 0 40px 10px rgba(255,45,85,.75), inset 0 0 110px 20px rgba(255,45,85,.35);
+}
+#edge.on { opacity: 1; animation: edge-pulse 1s ease-in-out infinite; }
+@keyframes edge-pulse { 50% { opacity: .45; } }

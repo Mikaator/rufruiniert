@@ -188,4 +188,21 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(f.items.every((x) => ['geld', 'alltag', 'schule'].includes(x.category)));
   console.log('✓ Kategorien: Auswahl greift, Familienmodus sperrt spicy');
 }
+// Unfertige Antworten werden bei Zeitablauf genommen
+{
+  const { g, until } = makeGame(16);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.platforms = [];
+  g.start('a');
+  g.draft('a', 'halb fertige Antw');
+  until('twist');
+  const it = g.items.find((x) => x.victimId === 'a');
+  assert.equal(it.answer, 'halb fertige Antw');
+  assert.equal(it.autoFilled, false);
+  const mine = g.items.find((x) => x.twisterId === 'b');
+  g.draft('b', 'fast fertig');
+  until('reveal');
+  assert.ok(mine.twist === 'fast fertig' || mine.twist === '#FastFertig');
+  console.log('✓ Zeit abgelaufen: Entwürfe werden übernommen');
+}
 console.log('Alles grün.');

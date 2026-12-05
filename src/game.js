@@ -275,6 +275,25 @@ export class Game {
     }
   }
 
+  // Zwischenstand beim Tippen: wird genommen, wenn die Zeit abläuft
+  draft(id, text, photo) {
+    if (this.phase === 'answer') {
+      const item = this.items.find((x) => x.victimId === id);
+      if (!item) return;
+      if (item.platform === FINAL_PLATFORM) {
+        if (Number.isInteger(photo) && photo >= 0 && photo < item.photoOptions.length) item.photoDraft = photo;
+      } else if (!item.answer) {
+        item.draft = clean(text, 140);
+      }
+    } else if (this.phase === 'twist') {
+      const item = this.items.find((x) => x.twisterId === id);
+      if (!item || item.twist) return;
+      const max = PLATFORMS[item.platform].twistMax;
+      const t = item.platform === 'social' ? toHashtag(text).slice(0, max) : clean(text, max);
+      item.twistDraft = t === '#' ? '' : t;
+    }
+  }
+
   pickPhoto(id, index) {
     if (this.phase !== 'answer') return;
     const item = this.items.find((x) => x.victimId === id);
@@ -301,8 +320,14 @@ export class Game {
 
   toTwist() {
     for (const item of this.items) {
-      if (item.platform === FINAL_PLATFORM && !item.photo) { item.photo = item.photoOptions[0]; item.autoFilled = true; }
-      if (item.platform !== FINAL_PLATFORM && !item.answer) { item.answer = pick(FALLBACK.answers[item.platform], this.rand); item.autoFilled = true; }
+      if (item.platform === FINAL_PLATFORM && !item.photo) {
+        item.photo = item.photoOptions[item.photoDraft ?? 0];
+        item.autoFilled = item.photoDraft == null;
+      }
+      if (item.platform !== FINAL_PLATFORM && !item.answer) {
+        item.answer = item.draft || pick(FALLBACK.answers[item.platform], this.rand);
+        item.autoFilled = !item.draft;
+      }
     }
     this.phase = 'twist';
     this.setTimer('twist', TIMES.twist);
@@ -310,7 +335,10 @@ export class Game {
 
   toReveal() {
     for (const item of this.items) {
-      if (!item.twist) { item.twist = pick(FALLBACK.twists[item.platform], this.rand); item.autoFilled = true; }
+      if (!item.twist) {
+        item.twist = item.twistDraft || pick(FALLBACK.twists[item.platform], this.rand);
+        item.autoFilled = !item.twistDraft;
+      }
     }
     this.items = shuffle(this.items, this.rand);
     this.phase = 'reveal';

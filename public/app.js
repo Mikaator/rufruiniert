@@ -616,15 +616,27 @@ function live() {
   tick();
 }
 
+// Roter Rand in den letzten fünf Sekunden – nur, wenn man selbst noch dran ist
+function needsAction() {
+  if (S.phase === 'answer' || S.phase === 'twist') return !!(S.task && !S.task.done);
+  if (S.phase === 'vote') return !S.myVote && S.posts.some((p) => p.canVote);
+  return false;
+}
+function edgeGlow(on) {
+  const e = $('#edge');
+  if (e.classList.contains('on') !== on) e.classList.toggle('on', on);
+}
+
 function tick() {
   const el = $('.timer');
-  if (!el || !S || !S.deadline) return;
+  if (!el || !S || !S.deadline) { edgeGlow(false); return; }
   const total = el.dataset.total ? +el.dataset.total : (el.dataset.total = Math.max(1000, S.deadline - (Date.now() + offset)));
   const left = Math.max(0, S.deadline - (Date.now() + offset));
   el.style.setProperty('--p', Math.min(1, left / total).toFixed(3));
   el.querySelector('span').textContent = Math.ceil(left / 1000);
   el.classList.toggle('urgent', left < 10000 && S.phase !== 'reveal');
   const secs = Math.ceil(left / 1000);
+  edgeGlow(S.phase !== 'reveal' && left > 0 && left <= 5000 && needsAction());
   if (S.phase !== 'reveal' && secs <= 5 && secs > 0 && secs !== tick.last) sfx.tick();
   tick.last = secs;
 }
@@ -636,6 +648,7 @@ function bind() {
   $$('[data-photo]').forEach((b) => b.addEventListener('click', () => {
     vibrate(15);
     photoChoice = +b.dataset.photo;
+    send({ t: 'draft', photo: photoChoice });
     $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === b));
     const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Dieses Foto nehmen';
   }));
@@ -701,6 +714,12 @@ function bind() {
       }
     };
     txt.addEventListener('input', update);
+    // Zwischenstand an den Server, falls die Zeit abläuft
+    let draftTimer = null;
+    txt.addEventListener('input', () => {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => send({ t: 'draft', text: txt.value }), 300);
+    });
     txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); act('submit'); } });
     update();
   }

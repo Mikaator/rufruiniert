@@ -156,6 +156,7 @@ export class Room {
           case 'next': g.next(id); break;
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.photos.clear(); break;
+          case 'draft': g.draft(id, msg.text, msg.photo); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
           case 'close':
             g.requireHost(id);
