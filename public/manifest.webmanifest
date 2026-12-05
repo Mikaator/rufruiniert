@@ -1,0 +1,12 @@
+{
+  "name": "Ruf Ruiniert",
+  "short_name": "Ruf Ruiniert",
+  "description": "Partyspiel fürs Handy: Eure Antworten in einem neuen, peinlichen Zusammenhang.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#3423E8",
+  "theme_color": "#3423E8",
+  "lang": "de",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

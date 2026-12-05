@@ -35,6 +35,7 @@ function connect() {
     retry = 0;
     $('#netbar').hidden = true;
     send({ t: 'hello', id: myId, name: session.name, audience: session.audience });
+    keepAwake();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => send({ t: 'ping' }), 20000);
   };
@@ -46,7 +47,7 @@ function connect() {
       render();
     } else if (msg.type === 'error') {
       toast(msg.msg);
-      if (msg.fatal) { fatal = true; leave(false); }
+      if (msg.fatal) { fatal = true; leave(msg.code === 'kicked'); toast(msg.msg); }
     }
   };
   ws.onclose = () => {
@@ -79,6 +80,7 @@ function leave(clearUrl = true) {
   if (ws) { ws.onclose = null; try { ws.close(); } catch { /* egal */ } }
   ws = null;
   $('#netbar').hidden = true;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (clearUrl) history.replaceState(null, '', '/');
   renderHome();
 }
@@ -98,6 +100,66 @@ const av = (p, cls = 'av') => `<span class="${cls}" style="--c:${esc(p.color)}">
 const handle = (name) => '@' + String(name).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '') + (hash(name) % 90 + 10);
 const me = () => S.players.find((p) => p.id === S.you.id);
 const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* egal */ } };
+
+// ---------- Sound (alles live synthetisiert, keine Dateien) ----------
+let actx = null;
+let muted = store.get('rr-mute') === '1';
+function audio() {
+  if (muted) return null;
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    actx = new AC();
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function tone(freq, dur, { type = 'sine', vol = 0.15, slide = 0, delay = 0 } = {}) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + delay;
+  const o = a.createOscillator(); const g = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.2, delay = 0) {
+  const a = audio(); if (!a) return;
+  const b = a.createBuffer(1, Math.floor(a.sampleRate * dur), a.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const src = a.createBufferSource(); src.buffer = b;
+  const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600;
+  const g = a.createGain(); g.gain.value = vol;
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(a.currentTime + delay);
+}
+const sfx = {
+  send() { tone(520, 0.09, { type: 'triangle' }); tone(780, 0.12, { type: 'triangle', delay: 0.07 }); },
+  join() { tone(880, 0.1, { vol: 0.1 }); tone(1320, 0.12, { vol: 0.08, delay: 0.06 }); },
+  key() { tone(1700 + Math.random() * 500, 0.02, { type: 'square', vol: 0.025 }); },
+  load() { tone(200, 0.95, { type: 'sawtooth', vol: 0.04, slide: 4 }); },
+  slam() { noise(0.35, 0.35); tone(120, 0.45, { type: 'square', vol: 0.18, slide: 0.45 }); },
+  tick() { tone(1000, 0.05, { type: 'square', vol: 0.05 }); },
+  stamp() { noise(0.12, 0.3); tone(180, 0.15, { type: 'triangle', vol: 0.22, slide: 0.6 }); },
+  phase() { tone(392, 0.12, { type: 'triangle', vol: 0.1 }); tone(587, 0.16, { type: 'triangle', vol: 0.1, delay: 0.1 }); },
+  fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.38, { type: 'triangle', vol: 0.14, delay: 0.9 + i * 0.14 })); },
+};
+document.addEventListener('pointerdown', () => audio(), { once: true });
+
+// Bildschirm wach halten, solange ein Spiel läuft
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (session && 'wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch { /* nicht unterstützt */ }
+}
 
 function photoHTML(photo) {
   if (!photo) return '';
@@ -181,6 +243,7 @@ function topbar({ timer = true } = {}) {
   return `<header class="top">
     <button class="code-chip" data-act="share" aria-label="Raumcode ${esc(S.code)} teilen">${esc(S.code)}</button>
     <div class="where">${where}</div>
+    <button class="mute" data-act="mute" aria-label="${muted ? 'Ton einschalten' : 'Ton ausschalten'}">${muted ? '🔇' : '🔊'}</button>
     <div class="timer" ${timer && S.deadline ? '' : 'hidden'}><span></span></div>
   </header>`;
 }
@@ -263,7 +326,7 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
 // ---------- Screens ----------
 const screens = {
   lobby() {
-    const humans = S.players.filter((p) => !p.bot);
+    const humans = S.players;
     const link = `${location.origin}/?r=${S.code}`;
     const host = S.you.isHost;
     const missing = Math.max(0, S.minPlayers - humans.length);
@@ -281,6 +344,7 @@ const screens = {
         <p class="small" id="audcount">${S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.'}</p>
       </section>
       <ul class="plist" id="plist"></ul>
+      ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Tier zu wechseln.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
       ${host ? `<section class="settings">
         <label class="toggle"><span class="txt"><b>Familienfreundlich</b><span>Nur harmlose Fragen</span></span>
           <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
@@ -295,7 +359,6 @@ const screens = {
       </ol></details>
       ${host ? `<div class="actions">
         <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
-        <p class="small" id="botnote" style="text-align:center">${humans.length === 3 ? 'Zu dritt spielt Bot Bernd mit.' : ''}</p>
       </div>` : `<div class="actions"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
     </div>`;
   },
@@ -428,7 +491,7 @@ const screens = {
     const winner = r[0];
     return `${topbar({ timer: false })}<div class="body">
       <div class="prompt-card"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
-        <p class="winner-line">${winner?.bot ? 'Ausgerechnet Bernd. Gönnt es ihm.' : 'Alle anderen haben jetzt einen Ruf zu reparieren.'}</p></div>
+        <p class="winner-line">Alle anderen haben jetzt einen Ruf zu reparieren.</p></div>
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
       ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${esc(p.avatar)} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
       <div class="actions">
@@ -456,6 +519,7 @@ function render() {
   if (key !== screenKey) {
     const prev = screenKey.split('|')[0];
     screenKey = key;
+    if (prev && prev !== S.phase && !['reveal', 'end'].includes(S.phase)) sfx.phase();
     const keepScroll = S.phase === 'vote' && prev === 'vote';
     const y = scrollY;
     app.innerHTML = `<div class="screen ${keepScroll ? '' : 'enter'}">${screens[S.phase]()}</div>`;
@@ -469,14 +533,16 @@ function render() {
 // Teile, die sich ohne Neuaufbau ändern dürfen
 function live() {
   if (S.phase === 'lobby') {
-    const humans = S.players.filter((p) => !p.bot);
+    const humans = S.players;
     const list = $('#plist');
     if (list) {
-      const sig = humans.map((p) => p.id + p.connected + (p.id === S.hostId)).join();
+      const sig = humans.map((p) => p.id + p.avatar + p.connected + (p.id === S.hostId)).join();
       if (list.dataset.sig !== sig) {
+        if (list.dataset.n && +list.dataset.n < humans.length) sfx.join();
+        list.dataset.n = humans.length;
         list.dataset.sig = sig;
         const empties = Math.max(0, S.minPlayers - humans.length);
-        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'}">${av(p)}<span class="nm">${esc(p.name)}</span>${p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
+        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'} ${p.id === S.you.id || S.you.isHost ? 'tappable' : ''}" data-pid="${esc(p.id)}">${av(p)}<span class="nm">${esc(p.name)}</span>${p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
           + Array.from({ length: empties }, () => '<li class="pchip empty">frei</li>').join('');
       }
     }
@@ -487,7 +553,6 @@ function live() {
       const missing = Math.max(0, S.minPlayers - humans.length);
       sb.disabled = !!missing;
       sb.textContent = missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten';
-      $('#botnote').textContent = humans.length === 3 ? 'Zu dritt spielt Bot Bernd mit.' : '';
     }
     const hw = $('#hostwait');
     if (hw && S.you.role === 'player') hw.textContent = `Du bist drin. ${S.hostName || 'Der Host'} startet gleich.`;
@@ -507,14 +572,31 @@ function tick() {
   el.style.setProperty('--p', Math.min(1, left / total).toFixed(3));
   el.querySelector('span').textContent = Math.ceil(left / 1000);
   el.classList.toggle('urgent', left < 10000 && S.phase !== 'reveal');
+  const secs = Math.ceil(left / 1000);
+  if (S.phase !== 'reveal' && secs <= 5 && secs > 0 && secs !== tick.last) sfx.tick();
+  tick.last = secs;
 }
 setInterval(tick, 250);
 
 function bind() {
   $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
   $$('[data-set]').forEach((sw) => sw.addEventListener('change', () => send({ t: 'settings', patch: { [sw.dataset.set]: sw.checked } })));
-  $$('[data-photo]').forEach((b) => b.addEventListener('click', () => { vibrate(20); send({ t: 'photo', index: +b.dataset.photo }); }));
-  $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  $$('[data-photo]').forEach((b) => b.addEventListener('click', () => { vibrate(20); sfx.send(); send({ t: 'photo', index: +b.dataset.photo }); }));
+  $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  const plist = $('#plist');
+  if (plist) {
+    plist.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-pid]');
+      if (!chip) return;
+      const pid = chip.dataset.pid;
+      if (pid === S.you.id) { send({ t: 'avatar' }); return; }
+      if (!S.you.isHost) return;
+      if (chip.classList.contains('confirm')) { send({ t: 'kick', playerId: pid }); return; }
+      $$('.pchip.confirm', plist).forEach((c) => c.classList.remove('confirm'));
+      chip.classList.add('confirm');
+      setTimeout(() => chip.classList.remove('confirm'), 2500);
+    });
+  }
 
   const txt = $('#txt');
   if (txt) {
@@ -553,6 +635,7 @@ async function act(name, el) {
       if (!v) { toast('Schreib erst etwas.'); $('#txt')?.focus(); return; }
       vibrate(25);
       send({ t: 'submit', text: v });
+      sfx.send();
       el && (el.disabled = true);
       break;
     }
@@ -560,6 +643,13 @@ async function act(name, el) {
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
     case 'leave': leave(); break;
+    case 'mute':
+      muted = !muted;
+      store.set('rr-mute', muted ? '1' : '0');
+      el.textContent = muted ? '🔇' : '🔊';
+      el.setAttribute('aria-label', muted ? 'Ton einschalten' : 'Ton ausschalten');
+      if (!muted) sfx.send();
+      break;
     case 'other': break;
   }
 }
@@ -569,7 +659,7 @@ function after() {
   if (S.phase === 'lobby') drawQR();
   if (S.phase === 'reveal') playReveal();
   if (S.phase === 'results') requestAnimationFrame(() => requestAnimationFrame(() => $('#board')?.classList.add('go')));
-  if (S.phase === 'end') confetti();
+  if (S.phase === 'end') { confetti(); sfx.fanfare(); }
   if (S.phase === 'answer' && S.task && !S.task.done && S.task.type === 'answer') setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
 }
 
@@ -613,13 +703,14 @@ function playReveal() {
       if (!document.body.contains(raw)) return clearInterval(iv);
       i++;
       raw.innerHTML = esc(text.slice(0, i)) + '<span class="caret"></span>';
+      if (i % 2) sfx.key();
       if (i >= text.length) clearInterval(iv);
     }, step);
     t = typeMs + 900;
   } else {
     t = 1400;
   }
-  setTimeout(() => el.isConnected && el.classList.add('s-load'), t);
+  setTimeout(() => { if (el.isConnected) { el.classList.add('s-load'); sfx.load(); } }, t);
   setTimeout(() => {
     if (!el.isConnected) return;
     el.classList.remove('s-load');
@@ -627,6 +718,7 @@ function playReveal() {
     const f = $('#flash');
     f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
     vibrate([40, 30, 60]);
+    sfx.slam();
   }, t + 1000);
 }
 
@@ -660,6 +752,7 @@ function confetti() {
 // ---------- Start ----------
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && session && (!ws || ws.readyState === 3)) connect();
+  if (document.visibilityState === 'visible') keepAwake();
 });
 
 const saved = store.get('rr-session', sessionStorage);

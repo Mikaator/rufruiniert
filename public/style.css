@@ -425,3 +425,13 @@ details.howto ol b { color: var(--paper); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-delay: 0ms !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Ton, Spieler-Chips ---------- */
+.mute { flex: none; width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--ultra-deep); font-size: 18px; display: grid; place-items: center; }
+.mute:active { transform: scale(.92); }
+.pchip.tappable { cursor: pointer; }
+.pchip.tappable:active { transform: scale(.96); }
+.pchip.confirm { background: var(--pink); }
+.pchip.confirm .badge { display: none; }
+.pchip.confirm::after { content: 'Entfernen?'; font-size: 13px; font-weight: 800; flex: none; }
+.pchip.confirm .nm { display: none; }

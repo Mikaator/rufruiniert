@@ -1,4 +1,4 @@
-// Alle Spielinhalte: Plattformen, Fragen, Fotos und die Texte von Bot "Bernd".
+// Alle Spielinhalte: Plattformen, Fragen, Fotos und Ersatztexte.
 // `spicy: true` wird im familienfreundlichen Modus ausgeblendet.
 
 export const PLATFORMS = {
@@ -153,11 +153,8 @@ export const PHOTOS = [
   { d: 'Ein Berg aus Socken', e: '🧦⛰️' },
 ];
 
-// Bot "Bernd" springt ein, wenn nur drei Menschen mitspielen.
-// Seine Texte dienen auch als Ersatz, wenn jemand die Zeit verpasst.
-export const BOT = {
-  name: 'Bernd',
-  avatar: '🤖',
+// Ersatztexte, falls jemand die Zeit verpasst.
+export const FALLBACK = {
   answers: {
     social: ['Ich kann einfach nicht genug davon bekommen.', 'Ehrlich gesagt mach ich das jeden Tag.', 'Hab gestern drei Stunden damit verbracht 😅', 'Das ist mein komplettes Lebensgefühl.', 'Hätte nie gedacht, dass ich das mal so mag.'],
     news: ['Wurde auch Zeit, ehrlich.', 'Ich wusste es schon immer.', 'Finde ich gut, solange es mich nicht betrifft.', 'Endlich sagt es mal jemand!', 'Ich hab vorsorglich schon mal geweint.'],

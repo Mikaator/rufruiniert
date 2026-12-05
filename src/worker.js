@@ -114,12 +114,22 @@ export class Room {
           case 'next': g.next(id); break;
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); break;
+          case 'avatar': g.changeAvatar(id); break;
+          case 'kick':
+            if (g.kick(id, msg.playerId)) {
+              for (const [sock, sid] of this.sockets) {
+                if (sid !== msg.playerId) continue;
+                this.send(sock, { type: 'error', fatal: true, code: 'kicked', msg: 'Der Host hat dich aus dem Raum entfernt.' });
+                this.sockets.delete(sock);
+                try { sock.close(4001, 'kicked'); } catch { /* schon zu */ }
+              }
+            }
+            break;
           default: return;
         }
       }
     } catch (err) {
-      this.send(ws, { type: 'error', msg: err.message || 'Das hat nicht geklappt.' });
-      if (msg.t !== 'hello') return;
+      this.send(ws, { type: 'error', fatal: msg.t === 'hello', msg: err.message || 'Das hat nicht geklappt.' });
       return;
     }
     this.broadcast();

@@ -37,7 +37,7 @@ function play(nHumans, { timeouts = false, audience = 0 } = {}) {
   assert.equal(g.hostId, 'p0');
   g.updateSettings('p0', { family: true });
   g.start('p0');
-  assert.equal(g.players.length, nHumans === 3 ? 4 : nHumans);
+  assert.equal(g.players.length, nHumans);
 
   for (let r = 1; r <= 4; r++) {
     assert.equal(g.phase, 'answer');
@@ -76,7 +76,7 @@ function play(nHumans, { timeouts = false, audience = 0 } = {}) {
   const rank = g.viewFor('p1').ranking;
   g.playAgain('p0');
   assert.equal(g.phase, 'lobby');
-  assert.ok(g.players.every((p) => !p.bot && p.score === 0));
+  assert.ok(g.players.every((p) => p.score === 0));
   return rank;
 }
 
@@ -109,7 +109,7 @@ function play(nHumans, { timeouts = false, audience = 0 } = {}) {
   console.log('✓ Punkte: 2 Stimmen = 200 + 150 Best Burn, Opfer 40');
 }
 
-console.log('✓ 3 Spieler + Bernd:', play(3).map((p) => `${p.name} ${p.score}`).join(', '));
+console.log('✓ 3 Spieler ohne Bot:', play(3).map((p) => `${p.name} ${p.score}`).join(', '));
 console.log('✓ 8 Spieler:', play(8, { audience: 5 }).map((p) => p.score).join(', '));
 console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) => p.score).join(', '));
 
@@ -121,5 +121,34 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.audience.size, 1);
   assert.equal(g.players[1].name, 'Max 2');
   console.log('✓ 9. Person wird Publikum, doppelte Namen werden nummeriert');
+}
+// Zu dritt: zwei Optionen pro Person, nie die eigene Verdrehung
+{
+  const { g } = makeGame(11);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.start('a');
+  assert.equal(g.players.length, 3);
+  for (const id of ['a', 'b', 'c']) g.submit(id, 'x');
+  for (const id of ['a', 'b', 'c']) g.submit(id, 'y');
+  for (let i = 0; i < 3; i++) g.next('a');
+  for (const id of ['a', 'b', 'c']) {
+    const opts = g.items.filter((x) => g.canVote(id, x));
+    assert.equal(opts.length, 2);
+    assert.ok(opts.every((x) => x.twisterId !== id));
+  }
+  console.log('✓ zu dritt: je zwei Beiträge zur Wahl');
+}
+// Kick + Tier wechseln
+{
+  const { g } = makeGame(12);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  const before = g.player('b').avatar;
+  g.changeAvatar('b');
+  assert.notEqual(g.player('b').avatar, before);
+  assert.ok(g.kick('a', 'c'));
+  assert.equal(g.players.length, 2);
+  assert.throws(() => g.join('c', 'c'));
+  assert.throws(() => g.kick('b', 'a'));
+  console.log('✓ Host kann entfernen, Tier wechselt');
 }
 console.log('Alles grün.');

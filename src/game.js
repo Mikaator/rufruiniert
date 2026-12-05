@@ -1,5 +1,5 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
-import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, PROMPTS, PHOTOS, BOT } from './content.js';
+import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, PROMPTS, PHOTOS, FALLBACK } from './content.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
@@ -40,6 +40,7 @@ export class Game {
     this.audience = new Map();
     this.hostId = null;
     this.settings = { family: false, longTimers: false };
+    this.kicked = new Set();
     this.resetMatch();
   }
 
@@ -61,7 +62,7 @@ export class Game {
   }
 
   // ---------- Hilfen ----------
-  humans() { return this.players.filter((p) => !p.bot); }
+  humans() { return this.players; }
   player(id) { return this.players.find((p) => p.id === id); }
   get platform() { return this.platforms[this.round - 1] || null; }
   get isFinal() { return this.platform === FINAL_PLATFORM; }
@@ -106,6 +107,7 @@ export class Game {
       return { role: 'player' };
     }
     if (this.audience.has(id)) return { role: 'audience' };
+    if (this.kicked.has(id)) throw new Error('Der Host hat dich aus diesem Raum entfernt.');
 
     let name = clean(rawName, 16);
     if (!name) throw new Error('Gib dir zuerst einen Namen.');
@@ -129,7 +131,7 @@ export class Game {
       id, name,
       color: COLORS.find((c) => !usedColors.has(c)) || pick(COLORS, this.rand),
       avatar: pick(AVATARS.filter((a) => !usedAvatars.has(a)), this.rand) || '🙂',
-      score: 0, connected: true, bot: false,
+      score: 0, connected: true,
     });
     if (!this.hostId || !this.player(this.hostId)?.connected) this.hostId = id;
     return { role: 'player' };
@@ -159,15 +161,29 @@ export class Game {
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
   }
 
+  kick(id, targetId) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby' || targetId === id) return false;
+    if (!this.player(targetId)) return false;
+    this.players = this.players.filter((p) => p.id !== targetId);
+    this.kicked.add(targetId);
+    return true;
+  }
+
+  changeAvatar(id) {
+    const p = this.player(id);
+    if (!p || this.phase !== 'lobby') return;
+    const used = new Set(this.players.filter((x) => x.id !== id).map((x) => x.avatar));
+    const free = AVATARS.filter((a) => !used.has(a));
+    p.avatar = free[(free.indexOf(p.avatar) + 1) % free.length];
+  }
+
   start(id) {
     this.requireHost(id);
     if (this.phase !== 'lobby') return;
-    this.players = this.players.filter((p) => !p.bot && p.connected);
+    this.players = this.players.filter((p) => p.connected);
     const n = this.humans().length;
     if (n < MIN_PLAYERS) throw new Error(`Ihr braucht mindestens ${MIN_PLAYERS} Spieler.`);
-    if (n === 3) {
-      this.players.push({ id: 'bot-bernd', name: BOT.name, color: '#C9C9D9', avatar: BOT.avatar, score: 0, connected: true, bot: true });
-    }
     this.resetMatch();
     this.platforms = [...shuffle(REGULAR_PLATFORMS, this.rand).slice(0, TOTAL_ROUNDS - 1), FINAL_PLATFORM];
     this.startRound();
@@ -214,21 +230,6 @@ export class Game {
     this.revealIndex = -1;
     this.phase = 'answer';
     this.setTimer('answer', platform === FINAL_PLATFORM ? TIMES.photo : TIMES.answer);
-    for (const item of this.items) {
-      const v = this.player(item.victimId);
-      if (v.bot) this.later(1500 + this.rand() * 4000, () => this.botAnswer(item));
-    }
-  }
-
-  botAnswer(item) {
-    if (this.phase !== 'answer') return;
-    if (item.platform === FINAL_PLATFORM) this.pickPhoto(item.victimId, Math.floor(this.rand() * 2));
-    else this.submit(item.victimId, pick(BOT.answers[item.platform], this.rand));
-  }
-
-  botTwist(item) {
-    if (this.phase !== 'twist') return;
-    this.submit(item.twisterId, pick(BOT.twists[item.platform], this.rand));
   }
 
   submit(id, text) {
@@ -261,18 +262,15 @@ export class Game {
   toTwist() {
     for (const item of this.items) {
       if (item.platform === FINAL_PLATFORM && !item.photo) { item.photo = item.photoOptions[0]; item.autoFilled = true; }
-      if (item.platform !== FINAL_PLATFORM && !item.answer) { item.answer = pick(BOT.answers[item.platform], this.rand); item.autoFilled = true; }
+      if (item.platform !== FINAL_PLATFORM && !item.answer) { item.answer = pick(FALLBACK.answers[item.platform], this.rand); item.autoFilled = true; }
     }
     this.phase = 'twist';
     this.setTimer('twist', TIMES.twist);
-    for (const item of this.items) {
-      if (this.player(item.twisterId).bot) this.later(3000 + this.rand() * 6000, () => this.botTwist(item));
-    }
   }
 
   toReveal() {
     for (const item of this.items) {
-      if (!item.twist) { item.twist = pick(BOT.twists[item.platform], this.rand); item.autoFilled = true; }
+      if (!item.twist) { item.twist = pick(FALLBACK.twists[item.platform], this.rand); item.autoFilled = true; }
     }
     this.items = shuffle(this.items, this.rand);
     this.phase = 'reveal';
@@ -299,8 +297,10 @@ export class Game {
   }
 
   // ---------- Abstimmung ----------
+  // Eigene Verdrehung nie. Die eigene Antwort nur zu dritt, sonst gäbe es nur eine Wahl.
   canVote(id, item) {
-    return !item.censored && item.victimId !== id && item.twisterId !== id;
+    if (item.censored || item.twisterId === id) return false;
+    return item.victimId !== id || this.players.length < 4;
   }
 
   hasVoted(id) {
@@ -313,12 +313,6 @@ export class Game {
     this.phase = 'vote';
     this.revealIndex = this.items.length - 1;
     this.setTimer('vote', TIMES.vote);
-    for (const bot of this.players.filter((p) => p.bot)) {
-      this.later(2000 + this.rand() * 5000, () => {
-        const options = this.items.filter((x) => this.canVote(bot.id, x));
-        if (options.length) this.vote(bot.id, pick(options, this.rand).id);
-      });
-    }
     this.checkVotesDone();
   }
 
@@ -379,7 +373,7 @@ export class Game {
   playAgain(id) {
     this.requireHost(id);
     if (this.phase !== 'end') return;
-    this.players = this.players.filter((p) => !p.bot && p.connected);
+    this.players = this.players.filter((p) => p.connected);
     this.resetMatch();
   }
 
@@ -436,7 +430,7 @@ export class Game {
       maxPlayers: MAX_PLAYERS,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score,
-        connected: p.connected, bot: p.bot, done: this.doneFor(p),
+        connected: p.connected, done: this.doneFor(p),
       })),
       audienceCount: this.audience.size,
       you: {
@@ -489,7 +483,7 @@ export class Game {
     }
     if (this.phase === 'end') {
       view.ranking = [...this.players].sort((a, b) => b.score - a.score)
-        .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, score: p.score, bot: p.bot }));
+        .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, score: p.score }));
     }
     return view;
   }

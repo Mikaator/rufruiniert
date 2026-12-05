@@ -8,7 +8,8 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **Drei Runden auf zufälligen Plattformen:** Piepser (Hashtag), Eilmeldung24 (Schlagzeile), Spendierhosen (Spendenprojekt), Hingegangen (Ort), KarriereKontakt (Profil) und GuckTube (Videotitel).
 - **Finale auf Knipsgram:** Jeder wählt eines von zwei Fotos, jemand anderes schreibt die Bildunterschrift in seinem Namen. Alle Punkte zählen doppelt.
 - **Punkte:** 100 pro Stimme für den Verdreher, 20 Mitleidspunkte pro Stimme fürs Opfer und 150 Bonus für den Best Burn. Das Publikum zählt gemeinsam als eine Stimme.
-- **Zu dritt** spielt Bot Bernd mit.
+- **Nur echte Leute, kein Bot.** Zu dritt darf man auch für den Beitrag mit der eigenen Antwort stimmen, nur nie für die eigene Verdrehung.
+- **Extras:** synthetisierte Soundeffekte (abschaltbar), Bildschirm bleibt während des Spiels an, Tier per Tipp wechseln, Host kann Leute aus der Lobby entfernen, als App zum Homescreen hinzufügbar.
 - **Host-Optionen:** familienfreundliche Fragen, längere Timer für Streams und Zensieren einzelner Beiträge während der Enthüllung.
 
 ## Technik
