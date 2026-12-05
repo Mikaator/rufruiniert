@@ -5,7 +5,15 @@ import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEG
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
 export const MAX_AUDIENCE = 10000;
-export const TOTAL_ROUNDS = 4;
+export const TOTAL_ROUNDS = 4; // Standard (3 Runden + Finale)
+// Spieldauer: Anzahl normaler Runden vor dem Finale
+export const GAME_LENGTHS = {
+  kurz: { name: 'Kurz', regular: 1 },
+  normal: { name: 'Normal', regular: 3 },
+  lang: { name: 'Lang', regular: 5 },
+};
+export const REACTIONS = ['😂', '💀', '😱', '🔥', '🤡', '🙈'];
+export const isTvId = (id) => typeof id === 'string' && id.startsWith('tv-');
 
 export const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B', '#F5F5FF', '#C9A27E', '#7C6CFF', '#2ED47A'];
 export const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖', '🐝', '🐧', '🦝', '🐌', '🦩', '🐳',
@@ -59,8 +67,10 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal' };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal' };
     this.kicked = new Set();
+    this.usedPrompts = new Set();   // bleibt über mehrere Partien im Raum
+    this.seenBefore = new Set();    // Fragen, die die Gruppe laut Host-Handy schon hatte
     this.resetMatch();
   }
 
@@ -69,8 +79,8 @@ export class Game {
     this.round = 0;
     this.platforms = [];
     this.items = [];
-    this.usedPrompts = new Set();
     this.usedPhotos = new Set();
+    this.highlights = [];
     this.deadline = null;
     this.revealIndex = -1;
     this.results = null;
@@ -85,6 +95,7 @@ export class Game {
   humans() { return this.players; }
   player(id) { return this.players.find((p) => p.id === id); }
   get platform() { return this.platforms[this.round - 1] || null; }
+  get totalRounds() { return this.platforms.length || TOTAL_ROUNDS; }
   get isFinal() { return this.platform === FINAL_PLATFORM; }
   factor(phase) { return this.settings.longTimers && phase !== 'reveal' ? 2 : 1; }
 
@@ -119,6 +130,8 @@ export class Game {
       platforms: this.platforms,
       items: this.items,
       usedPrompts: [...this.usedPrompts],
+      seenBefore: [...this.seenBefore],
+      highlights: this.highlights,
       usedPhotos: [...this.usedPhotos],
       deadline: this.deadline,
       revealIndex: this.revealIndex,
@@ -141,6 +154,8 @@ export class Game {
     g.platforms = d.platforms || [];
     g.items = d.items || [];
     g.usedPrompts = new Set(d.usedPrompts || []);
+    g.seenBefore = new Set(d.seenBefore || []);
+    g.highlights = d.highlights || [];
     g.usedPhotos = new Set(d.usedPhotos || []);
     g.deadline = d.deadline;
     g.revealIndex = d.revealIndex;
@@ -263,6 +278,9 @@ export class Game {
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
     if (TEXT_LENGTHS[patch.textLength]) this.settings.textLength = patch.textLength;
+    if (GAME_LENGTHS[patch.gameLength]) this.settings.gameLength = patch.gameLength;
+    if (Array.isArray(patch.seen)) patch.seen.slice(0, 1000).forEach((q) => typeof q === 'string' && this.seenBefore.add(q.slice(0, 200)));
+    if (patch.resetSeen) { this.seenBefore.clear(); this.usedPrompts.clear(); }
     if (patch.times && typeof patch.times === 'object') {
       for (const [k, v] of Object.entries(patch.times)) {
         if (TIME_OPTIONS[k] && TIME_OPTIONS[k].includes(v)) this.settings.times[k] = v;
@@ -328,7 +346,7 @@ export class Game {
     const n = this.humans().length;
     if (n < MIN_PLAYERS) throw new Error(`Ihr braucht mindestens ${MIN_PLAYERS} Spieler.`);
     this.resetMatch();
-    this.platforms = [...shuffle(REGULAR_PLATFORMS, this.rand).slice(0, TOTAL_ROUNDS - 1), FINAL_PLATFORM];
+    this.platforms = [...shuffle(REGULAR_PLATFORMS, this.rand).slice(0, GAME_LENGTHS[this.settings.gameLength].regular), FINAL_PLATFORM];
     this.startRound();
   }
 
@@ -385,7 +403,7 @@ export class Game {
   questionPool(need) {
     const cats = this.activeCategories();
     const all = cats.flatMap((cat) => QUESTIONS[cat].map((q) => ({ q, cat })));
-    const fresh = all.filter((x) => !this.usedPrompts.has(x.q));
+    const fresh = all.filter((x) => !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q));
     // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen
     const byCat = cats.map((cat) => shuffle((fresh.length >= need ? fresh : all).filter((x) => x.cat === cat), this.rand));
     const out = [];
@@ -409,7 +427,7 @@ export class Game {
     if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
     if ((item.swaps || 0) >= MAX_SWAPS) throw new Error('Du hast die Frage schon oft genug gewechselt.');
     const taken = new Set(this.items.map((x) => x.prompt));
-    const next = this.questionPool(1).find((x) => !taken.has(x.q) && !this.usedPrompts.has(x.q))
+    const next = this.questionPool(1).find((x) => !taken.has(x.q) && !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q))
       || this.questionPool(1).find((x) => !taken.has(x.q));
     if (!next) throw new Error('Gerade gibt es keine andere Frage.');
     item.prompt = next.q;
@@ -598,7 +616,19 @@ export class Game {
     this.checkVotesDone();
   }
 
+  // Live-Reaktion auf den gerade aufgedeckten Beitrag (wird gezählt)
+  react(id, emoji) {
+    if (!REACTIONS.includes(emoji)) return false;
+    if (!this.player(id) && !this.audience.has(id)) return false;
+    if (this.phase === 'reveal') {
+      const item = this.items[this.revealIndex];
+      if (item) item.reactions = (item.reactions || 0) + 1;
+    }
+    return true;
+  }
+
   vote(id, itemId) {
+    if (isTvId(id)) return;
     if (this.phase !== 'vote' || this.hasVoted(id)) return;
     const item = this.items.find((x) => x.id === itemId);
     if (!item) return;
@@ -639,6 +669,15 @@ export class Game {
       return { id: x.id, votes: v, burn, twisterPts, victimPts, audienceFavorite: this.audienceFavorite.includes(x.id) };
     });
     this.scoreBefore = before;
+    // Best Burns für die Highlight-Bilder am Ende merken
+    for (const r of this.results.filter((x) => x.burn)) {
+      const x = this.items.find((i) => i.id === r.id);
+      this.highlights.push({
+        round: this.round, platform: x.platform, prompt: x.prompt, answer: x.answer, twist: x.twist, photo: x.photo,
+        stars: x.stars, votes: r.votes, reactions: x.reactions || 0,
+        victim: this.face(this.player(x.victimId)), twister: this.face(this.player(x.twisterId)),
+      });
+    }
     this.phase = 'results';
     this.setTimer('results', null);
   }
@@ -650,7 +689,7 @@ export class Game {
     if (['answer', 'twist', 'vote'].includes(this.phase)) { this.onTimeout(); return; }
     if (this.phase === 'reveal') this.nextReveal();
     else if (this.phase === 'results') {
-      if (this.round >= TOTAL_ROUNDS) { this.phase = 'end'; this.setTimer('end', null); }
+      if (this.round >= this.totalRounds) { this.phase = 'end'; this.setTimer('end', null); }
       else this.startRound();
     }
   }
@@ -678,6 +717,7 @@ export class Game {
       out.prompt = x.prompt;
       out.voters = x.votes.map((vid) => this.player(vid)).filter(Boolean).map((p) => this.face(p));
       out.audienceVotes = x.audienceVotes.length;
+      out.reactions = x.reactions || 0;
     }
     return out;
   }
@@ -704,7 +744,7 @@ export class Game {
       version: VERSION,
       phase: this.phase,
       round: this.round,
-      totalRounds: TOTAL_ROUNDS,
+      totalRounds: this.phase === 'lobby' ? GAME_LENGTHS[this.settings.gameLength].regular + 1 : this.totalRounds,
       platform,
       deadline: this.deadline,
       serverNow: this.now(),
@@ -714,6 +754,9 @@ export class Game {
       minPlayers: MIN_PLAYERS,
       timeOptions: this.phase === 'lobby' ? TIME_OPTIONS : undefined,
       profileOptions: this.canEditProfile() ? { avatars: AVATARS, colors: COLORS } : undefined,
+      gameLengths: this.phase === 'lobby' ? Object.entries(GAME_LENGTHS).map(([gid, v]) => ({ id: gid, name: v.name, rounds: v.regular + 1 })) : undefined,
+      reactions: REACTIONS,
+      seenCount: this.phase === 'lobby' ? new Set([...this.usedPrompts, ...this.seenBefore]).size : undefined,
       textLengths: this.phase === 'lobby' ? Object.entries(TEXT_LENGTHS).map(([id, v]) => ({ id, name: v.name, answer: v.answer })) : undefined,
       categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
@@ -724,7 +767,7 @@ export class Game {
       audienceCount: this.audience.size,
       you: {
         id,
-        role: me ? 'player' : aud ? 'audience' : null,
+        role: me ? 'player' : aud ? 'audience' : isTvId(id) ? 'tv' : null,
         name: me?.name || aud?.name || null,
         isHost: id === this.hostId,
       },
@@ -757,7 +800,7 @@ export class Game {
     if (this.phase === 'vote') {
       view.posts = this.items.map((x) => ({
         ...this.publicItem(x),
-        canVote: me ? this.canVote(id, x) : !x.censored,
+        canVote: me ? this.canVote(id, x) : aud ? !x.censored : false,
         mine: x.victimId === id ? 'victim' : x.twisterId === id ? 'twister' : null,
       }));
       const voted = this.items.find((x) => x.votes.includes(id) || x.audienceVotes.includes(id));
@@ -768,8 +811,10 @@ export class Game {
       view.posts = this.items.map((x) => ({ ...this.publicItem(x, true), ...this.results.find((r) => r.id === x.id) }))
         .sort((a, b) => b.votes - a.votes);
       view.scoreBefore = this.scoreBefore;
-      view.isLastRound = this.round >= TOTAL_ROUNDS;
+      view.isLastRound = this.round >= this.totalRounds;
     }
+    if (this.phase === 'end' || this.phase === 'results') view.highlights = this.highlights;
+    if (this.phase === 'end' && id === this.hostId) view.played = [...this.usedPrompts];
     if (this.phase === 'end') {
       view.ranking = [...this.players].sort((a, b) => b.score - a.score)
         .map((p) => ({ ...this.face(p), score: p.score }));

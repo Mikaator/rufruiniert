@@ -15,6 +15,14 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **Host-Optionen:** Zeiten pro Phase einstellbar (auch ohne Limit), familienfreundliche Fragen, längere Timer für Streams, Zensieren einzelner Beiträge, „Nicht mehr warten“ bei Nachzüglern und Raum schließen.
 - **Zeitablauf:** Unfertige Antworten werden übernommen. Was nach Ablauf noch ankommt, wird verworfen und landet nie in der nächsten Phase.
 
+## Extras
+
+- **Großer Bildschirm:** Der Host tippt in der Lobby auf „Auf TV zeigen“ und öffnet den Link (`/?tv=CODE`) am Laptop oder Fernseher. Dort laufen Lobby, Enthüllungen und Ergebnisse groß mit Sound.
+- **Live-Reaktionen** beim Aufdecken, gezählt pro Beitrag.
+- **Highlights:** Am Ende werden die Best Burns als Bilder (1080 × 1350) erstellt – zum Teilen oder Speichern.
+- **Spieldauer:** Kurz (2 Runden), Normal (4) oder Lang (6).
+- **Fragen merken:** Gespielte Fragen kommen im selben Raum und über das Host-Handy auch in neuen Räumen nicht nochmal.
+
 ## Technik
 
 Ein einziger Cloudflare Worker liefert die App aus `public/` aus. Jeder Raum ist ein Durable Object (`src/worker.js`), das per WebSocket mit allen Handys spricht. Die Spiellogik steht in `src/game.js`, die Inhalte in `src/content.js`.

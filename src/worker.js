@@ -201,7 +201,8 @@ export class Room {
       if (msg.t === 'hello') {
         const id = String(msg.id || '').slice(0, 64);
         if (!id) throw new Error('Keine Spieler-ID.');
-        g.join(id, msg.name, !!msg.audience);
+        if (!msg.tv) g.join(id, msg.name, !!msg.audience);
+        else if (!id.startsWith('tv-')) throw new Error('Ungültige Bildschirm-ID.');
         this.sockets.set(ws, id);
         this.armIdle();
       } else {
@@ -219,6 +220,19 @@ export class Room {
           case 'next': g.next(id, msg.expect); break;
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.clearPhotos(); break;
+          case 'react': {
+            // höchstens 5 Reaktionen pro Sekunde und Handy
+            const now = Date.now();
+            ws.reactAt = (ws.reactAt || []).filter((x) => now - x < 1000);
+            if (ws.reactAt.length >= 5 || !g.react(id, msg.emoji)) return;
+            ws.reactAt.push(now);
+            const who = g.player(id);
+            for (const [sock] of this.sockets) {
+              if (sock !== ws) this.send(sock, { type: 'react', emoji: msg.emoji, color: who?.color || null });
+            }
+            this.persist();
+            return;
+          }
           case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); this.persist(); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
           case 'profile': g.updateProfile(id, msg.patch || {}); break;

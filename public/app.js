@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '1.7'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '1.8'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,8 +35,12 @@ function connect() {
   ws.onopen = () => {
     retry = 0;
     $('#netbar').hidden = true;
-    send({ t: 'hello', id: myId, name: session.name, audience: session.audience });
-    store.set('rr-session', JSON.stringify({ ...session, at: Date.now() }));
+    if (session.tv) {
+      send({ t: 'hello', id: tvId(), tv: true });
+    } else {
+      send({ t: 'hello', id: myId, name: session.name, audience: session.audience });
+      store.set('rr-session', JSON.stringify({ ...session, at: Date.now() }));
+    }
     keepAwake();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => send({ t: 'ping' }), 20000);
@@ -61,6 +65,8 @@ function connect() {
         }
       }
       render();
+    } else if (msg.type === 'react') {
+      floatReaction(msg.emoji, msg.color);
     } else if (msg.type === 'info') {
       toast(msg.msg);
     } else if (msg.type === 'error') {
@@ -83,12 +89,49 @@ const fmtTime = (k, v) => {
   return v >= 60 && v % 60 === 0 ? `${v / 60} Min.` : v >= 60 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')} Min.` : `${v} Sek.`;
 };
 
+const seenText = () => (S.seenCount ? `${S.seenCount} Fragen hattet ihr schon – die kommen nicht nochmal.` : 'Noch keine. Gespielte Fragen kommen danach nicht nochmal.');
+
+// Fragen merken: das Host-Handy hebt gespielte Fragen auf und gibt sie neuen Räumen mit
+let seenSentFor = '';
+function syncSeenQuestions() {
+  if (!S || !S.you.isHost) return;
+  if (S.phase === 'lobby' && seenSentFor !== S.code) {
+    seenSentFor = S.code;
+    try {
+      const list = JSON.parse(store.get('rr-seen') || '[]');
+      if (list.length) send({ t: 'settings', patch: { seen: list } });
+    } catch { /* kaputt */ }
+  }
+  if (S.played && S.played.length) {
+    try {
+      const list = new Set(JSON.parse(store.get('rr-seen') || '[]'));
+      S.played.forEach((q) => list.add(q));
+      store.set('rr-seen', JSON.stringify([...list].slice(-1000)));
+    } catch { /* voll */ }
+  }
+}
+
 // Phase + Runde mitschicken, damit der Server Verspätetes verwirft
 const expect = () => ({ phase: S.phase, round: S.round });
 const timeLeft = () => (S && S.deadline ? S.deadline - (Date.now() + offset) : Infinity);
 
 function send(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+// Großer Bildschirm (TV/Laptop): schaut nur zu, zeigt alles groß
+const tvId = () => store.get('rr-tv', sessionStorage) || (() => { const id = `tv-${newId()}`; store.set('rr-tv', id, sessionStorage); return id; })();
+function startTv(code) {
+  session = { code: code.toUpperCase(), tv: true };
+  document.body.classList.add('tv');
+  app.innerHTML = `<div class="home"><div class="wait"><div class="big">📺</div><h1>Verbinde Bildschirm mit ${esc(session.code)} …</h1></div></div>`;
+  // Browser spielen Ton erst nach einem Klick ab
+  const unlock = document.createElement('button');
+  unlock.className = 'tv-sound';
+  unlock.textContent = '🔊 Klicken für Ton';
+  unlock.onclick = () => { audio(); unlock.remove(); };
+  document.body.appendChild(unlock);
+  connect();
 }
 
 function startSession(code, name, audience) {
@@ -393,6 +436,18 @@ const screens = {
     const humans = S.players;
     const link = `${location.origin}/?r=${S.code}`;
     const host = S.you.isHost;
+    if (S.you.role === 'tv') {
+      return `${topbar({ timer: false })}<div class="body tv-lobby">
+        <section class="join-card">
+          <div class="qr" id="qr" role="img" aria-label="QR-Code zum Beitreten"></div>
+          <div class="jc-code"><span class="jc-label">Raumcode</span><div class="bigcode">${esc(S.code)}</div></div>
+          <p class="jc-help">QR-Code mit der Handykamera scannen oder auf <b>${esc(location.host)}</b> den Raumcode eingeben.</p>
+        </section>
+        <h2 id="pcount">Spieler ${humans.length}/${S.maxPlayers}</h2>
+        <ul class="plist" id="plist"></ul>
+        <p class="lead">${esc(S.hostName || 'Der Host')} startet das Spiel auf dem Handy.</p>
+      </div>`;
+    }
     const missing = Math.max(0, S.minPlayers - humans.length);
     return `${topbar({ timer: false })}<div class="body">
       <section class="join-card">
@@ -401,6 +456,7 @@ const screens = {
           <span class="jc-label">Raumcode</span>
           <div class="bigcode">${esc(S.code)}</div>
           <button class="mini-btn" data-act="share">Einladung teilen</button>
+          ${host ? '<button class="mini-btn ghosty" data-act="tvlink">📺 Auf TV zeigen</button>' : ''}
         </div>
         <p class="jc-help">QR-Code mit der Handykamera scannen oder auf <b>${esc(location.host)}</b> den Raumcode eingeben.</p>
       </section>
@@ -434,6 +490,14 @@ const screens = {
         }).join('')}
       </section>
       <section class="lens">
+        <h2>Spieldauer</h2>
+        <div class="seg" role="group" aria-label="Spieldauer">${S.gameLengths.map((l) => `<button class="${S.settings.gameLength === l.id ? 'on' : ''}" data-glen="${l.id}" ${host ? '' : 'disabled'} aria-pressed="${S.settings.gameLength === l.id}"><b>${l.name}</b><span>${l.rounds} Runden</span></button>`).join('')}</div>
+      </section>
+      <section class="lens">
+        <h2>Schon gespielte Fragen</h2>
+        <div class="seen-row"><p class="small" id="seen">${seenText()}</p>${host ? '<button class="mini-btn ghosty" data-act="resetseen">Zurücksetzen</button>' : ''}</div>
+      </section>
+      <section class="lens">
         <h2>Textlänge</h2>
         <div class="seg" role="group" aria-label="Textlänge">${S.textLengths.map((l) => `<button class="${S.settings.textLength === l.id ? 'on' : ''}" data-len="${l.id}" ${host ? '' : 'disabled'} aria-pressed="${S.settings.textLength === l.id}"><b>${l.name}</b><span>${l.answer} Zeichen</span></button>`).join('')}</div>
       </section>
@@ -460,7 +524,7 @@ const screens = {
   answer() {
     const t = S.task;
     if (!t || t.done) {
-      const isAud = S.you.role === 'audience';
+      const isAud = S.you.role !== 'player';
       return `${topbar()}<div class="body">${waitHTML(t?.type === 'photo' ? '📸' : '✍️',
         isAud ? 'Die Spieler schreiben gerade' : 'Gespeichert',
         isAud ? 'Gleich wird es peinlich.' : 'Warte, bis alle fertig sind.')}</div>`;
@@ -494,7 +558,7 @@ const screens = {
   twist() {
     const t = S.task;
     if (!t || t.done) {
-      const isAud = S.you.role === 'audience';
+      const isAud = S.you.role !== 'player';
       return `${topbar()}<div class="body">${waitHTML('😈', isAud ? 'Jetzt wird verdreht' : 'Verdreht', isAud ? 'Die Spieler basteln gerade an den Zusammenhängen.' : 'Mal sehen, ob es jemand merkt.')}</div>`;
     }
     const pf = S.platform;
@@ -528,6 +592,7 @@ const screens = {
         <div class="stage-b">${postHTML(p)}</div>
         <div class="reactions" aria-hidden="true"></div>
       </div>
+      ${S.you.role === 'tv' ? '' : `<div class="rx-bar" role="group" aria-label="Reagieren">${S.reactions.map((e) => `<button data-rx="${e}" aria-label="Reaktion ${e}">${e}</button>`).join('')}</div>`}
       ${host ? `<div class="actions"><div class="host-bar">
         ${p.censored ? '' : `<button class="btn ghost" data-act="censor" data-id="${esc(p.id)}">Zensieren</button>`}
         <button class="btn" data-act="next">${S.revealIndex + 1 >= S.total ? 'Zur Abstimmung' : 'Nächster Beitrag'}</button>
@@ -539,10 +604,11 @@ const screens = {
     const voted = !!S.myVote;
     const canAny = S.posts.some((p) => p.canVote);
     const isAud = S.you.role === 'audience';
+    const isTv = S.you.role === 'tv';
     const tag = (p) => p.censored ? 'Zensiert' : p.mine === 'victim' ? 'Deine Antwort' : p.mine === 'twister' ? 'Von dir verdreht' : '';
     return `${topbar()}<div class="body">
       <div class="prompt-card"><h1>${voted ? 'Stimme abgegeben' : 'Wer steht am schlimmsten da?'}</h1>
-        <p class="lead">${voted ? 'Warte auf die anderen.' : canAny ? `Tipp auf den Beitrag, der am meisten wehtut.${isAud ? ' Das Publikum zählt gemeinsam als eine Stimme.' : ''}` : 'Diesmal darfst du nicht abstimmen.'}</p></div>
+        <p class="lead">${voted ? 'Warte auf die anderen.' : canAny ? `Tipp auf den Beitrag, der am meisten wehtut.${isAud ? ' Das Publikum zählt gemeinsam als eine Stimme.' : ''}` : isTv ? 'Stimmt jetzt auf euren Handys ab.' : 'Diesmal darfst du nicht abstimmen.'}</p></div>
       ${doneList()}
       <div class="vote-list ${voted ? 'voted' : ''}">
         ${S.posts.map((p) => {
@@ -576,7 +642,8 @@ const screens = {
             <div class="line">${av(p.twister)}<span class="nm">${esc(p.twister.name)} <small>hat verdreht</small></span><b>+${p.twisterPts}</b></div>
             <div class="line">${av(p.victim)}<span class="nm">${esc(p.victim.name)} <small>Mitleidspunkte</small></span><b>+${p.victimPts}</b></div>
           </div>
-          <div class="voters">${p.voters.length || p.audienceVotes ? `${p.voters.map((v) => av(v)).join('')} ${p.audienceVotes ? `+ ${p.audienceVotes} aus dem Publikum` : ''}` : 'Keine Stimmen'}</div>
+          <div class="voters">${p.voters.length || p.audienceVotes ? `${p.voters.map((v) => av(v)).join('')} ${p.audienceVotes ? `+ ${p.audienceVotes} aus dem Publikum` : ''}` : 'Keine Stimmen'}${p.reactions ? `<span class="rxcount">${p.reactions} Reaktionen</span>` : ''}</div>
+          ${p.burn && S.you.role !== 'tv' ? `<button class="mini-btn ghosty" data-hl-round="${S.round}" data-hl-twist="${esc(p.twist || '')}">🖼️ Als Bild speichern</button>` : ''}
         </section>`).join('')}
       </div>
       <h2>Punktestand</h2>
@@ -602,6 +669,12 @@ const screens = {
       <div class="prompt-card"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
         <p class="winner-line">Alle anderen haben jetzt einen Ruf zu reparieren.</p></div>
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
+      ${S.highlights && S.highlights.length && S.you.role !== 'tv' ? `<section class="hl">
+        <h2>Highlights</h2>
+        <p class="small">Die Best Burns jeder Runde als Bild zum Teilen oder Speichern.</p>
+        <div class="hl-list" id="hllist">${S.highlights.map((h, i) => `<button class="hl-item" data-hl="${i}" aria-label="Highlight Runde ${h.round}"><span class="hl-ph">Bild wird erstellt …</span></button>`).join('')}</div>
+        ${S.highlights.length > 1 ? '<button class="btn ghost" data-act="hl-all">Alle Bilder speichern</button>' : ''}
+      </section>` : ''}
       ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${av(p, 'av sm')} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
       <div class="actions">
         ${host ? '<button class="btn" data-act="again">Nochmal spielen</button><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>
@@ -689,11 +762,14 @@ function syncSettings() {
     $$('.tstep', row).forEach((b) => { b.disabled = +b.dataset.dir < 0 ? i <= 0 : i >= opts.length - 1; });
   });
   $$('[data-len]').forEach((b) => { const on = st.textLength === b.dataset.len; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $$('[data-glen]').forEach((b) => { const on = st.gameLength === b.dataset.glen; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const seen = $('#seen'); if (seen) seen.textContent = seenText();
   $$('[data-set]').forEach((sw) => { if (document.activeElement !== sw) sw.checked = !!st[sw.dataset.set]; });
 }
 
 function live() {
   syncProfile();
+  syncSeenQuestions();
   if (S.phase === 'lobby') {
     const humans = S.players;
     syncPlayers();
@@ -828,6 +904,22 @@ function bind() {
     }
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  $$('[data-hl]').forEach((b) => b.addEventListener('click', () => saveHighlight(S.highlights[+b.dataset.hl])));
+  $$('[data-hl-round]').forEach((b) => b.addEventListener('click', () => {
+    const h = (S.highlights || []).find((x) => String(x.round) === b.dataset.hlRound && (x.twist || '') === b.dataset.hlTwist);
+    if (h) saveHighlight(h); else toast('Das Bild ist gleich fertig.');
+  }));
+  $$('[data-rx]').forEach((b) => b.addEventListener('click', () => {
+    const e = b.dataset.rx;
+    vibrate(6); sfx.pop();
+    b.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 220 });
+    floatReaction(e, me()?.color, true);
+    send({ t: 'react', emoji: e });
+  }));
+  $$('[data-glen]').forEach((b) => b.addEventListener('click', () => {
+    vibrate(8);
+    send({ t: 'settings', patch: { gameLength: b.dataset.glen } });
+  }));
   $$('[data-len]').forEach((b) => b.addEventListener('click', () => {
     vibrate(8);
     send({ t: 'settings', patch: { textLength: b.dataset.len } });
@@ -902,6 +994,14 @@ async function act(name, el) {
       break;
     }
     case 'start': send({ t: 'start' }); break;
+    case 'tvlink': {
+      const url = `${location.origin}/?tv=${S.code}`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'Ruf Ruiniert auf dem großen Bildschirm', text: 'Diesen Link am TV oder Laptop öffnen', url });
+        else { await navigator.clipboard.writeText(url); toast('TV-Link kopiert – am Laptop oder TV öffnen'); }
+      } catch { /* abgebrochen */ }
+      break;
+    }
     case 'submit': {
       const v = $('#txt')?.value.trim();
       if (!v) { toast('Schreib erst etwas.'); $('#txt')?.focus(); return; }
@@ -926,6 +1026,14 @@ async function act(name, el) {
     }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
+    case 'hl-all':
+      for (let i = 0; i < S.highlights.length; i++) { await saveHighlight(S.highlights[i]); await wait(400); }
+      break;
+    case 'resetseen':
+      store.del('rr-seen');
+      send({ t: 'settings', patch: { resetSeen: true } });
+      toast('Alle Fragen sind wieder im Spiel.');
+      break;
     case 'swap': vibrate(10); send({ t: 'swap', expect: expect() }); break;
     case 'close':
       // Zweimal tippen, damit niemand aus Versehen alle rauswirft
@@ -957,7 +1065,7 @@ function after() {
   if (S.phase === 'lobby') drawQR();
   if (S.phase === 'reveal') playReveal();
   if (S.phase === 'results') requestAnimationFrame(() => requestAnimationFrame(() => $('#board')?.classList.add('go')));
-  if (S.phase === 'end') { confetti(); sfx.fanfare(); }
+  if (S.phase === 'end') { confetti(); sfx.fanfare(); drawHighlightThumbs(); }
   if (S.phase === 'answer' && S.task && !S.task.done && S.task.type === 'answer') setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
 }
 
@@ -1056,6 +1164,25 @@ async function playReveal() {
   burstReactions($('.reactions', el));
   $$('.stage-b .likes', el).forEach((l) => countUp(l));
   el.classList.add('done');
+}
+
+// Eine Live-Reaktion steigt am rechten Rand hoch
+function floatReaction(emoji, color, mine = false) {
+  if (!S || reduceMotion) return;
+  let layer = $('#rxlayer');
+  if (!layer) { layer = document.createElement('div'); layer.id = 'rxlayer'; document.body.appendChild(layer); }
+  if (layer.childElementCount > 40) return;
+  const r = document.createElement('span');
+  r.textContent = emoji;
+  if (color) r.style.setProperty('--c', color);
+  r.style.right = `${4 + Math.random() * (mine ? 30 : 46)}%`;
+  layer.appendChild(r);
+  const drift = (Math.random() - 0.5) * 70;
+  r.animate([
+    { transform: 'translate(0, 0) scale(.5)', opacity: 0 },
+    { transform: `translate(${drift * 0.3}px, -60px) scale(1.2)`, opacity: 1, offset: 0.15 },
+    { transform: `translate(${drift}px, -${260 + Math.random() * 200}px) scale(.95)`, opacity: 0 },
+  ], { duration: 1800 + Math.random() * 900, easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => r.remove();
 }
 
 function burstReactions(box) {
@@ -1181,6 +1308,146 @@ function syncProfile() {
   if (document.activeElement !== name) name.value = p.name;
 }
 
+// ---------- Highlight-Bilder (Canvas, 1080 × 1350) ----------
+const PF_ACCENT = { social: '#1A7CE8', news: '#B3141C', crowd: '#0D7A48', checkin: '#E0401C', job: '#0A4FA8', video: '#D81F1F', photo: '#E0266A' };
+function loadImg(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    if (/^https?:/.test(src) && !src.startsWith(location.origin)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+function wrapLines(ctx, text, maxW, maxLines) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+    if (lines.length === maxLines) break;
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, ' …');
+  return lines;
+}
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+async function renderHighlight(h) {
+  const F = '"Bricolage Grotesque", system-ui, sans-serif';
+  try { await document.fonts.load(`800 40px ${F}`); } catch { /* egal */ }
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  // Hintergrund
+  ctx.fillStyle = '#3423E8'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = '#fff';
+  for (let i = -H; i < W; i += 90) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 45, 0); ctx.lineTo(i + 45 + H * 0.7, H); ctx.lineTo(i + H * 0.7, H); ctx.fill(); }
+  ctx.restore();
+  // Logo
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#F5F5FF'; ctx.font = `800 64px ${F}`; ctx.fillText('Ruf', 70, 120);
+  ctx.save(); ctx.translate(190, 120); ctx.rotate(-0.05); ctx.fillStyle = '#FFE14D'; ctx.fillText('Ruiniert', 0, 0); ctx.restore();
+  // Badge
+  const badge = `🔥 Best Burn · ${h.platform === 'photo' ? 'Finale' : `Runde ${h.round}`}`;
+  ctx.font = `800 34px ${F}`;
+  const bw = ctx.measureText(badge).width + 48;
+  ctx.fillStyle = '#FF3D7F'; rr(ctx, W - 70 - bw, 72, bw, 64, 32); ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#17134D'; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillText(badge, W - 70 - bw + 24, 116);
+  // Karte
+  const pf = { social: ['🐤', 'Piepser'], news: ['📰', 'Eilmeldung24'], crowd: ['💸', 'Spendierhosen'], checkin: ['📍', 'Hingegangen'], job: ['💼', 'KarriereKontakt'], video: ['▶️', 'GuckTube'], photo: ['📸', 'Knipsgram'] }[h.platform];
+  const cx = 70, cy = 190, cw = W - 140, ch = 920;
+  ctx.fillStyle = '#17134D'; rr(ctx, cx, cy + 14, cw, ch, 40); ctx.fill();
+  ctx.save(); rr(ctx, cx, cy, cw, ch, 40); ctx.clip();
+  ctx.fillStyle = '#fff'; ctx.fillRect(cx, cy, cw, ch);
+  ctx.fillStyle = PF_COLOR[h.platform]; ctx.fillRect(cx, cy, cw, 96);
+  ctx.fillStyle = '#fff'; ctx.font = `800 40px ${F}`; ctx.fillText(`${pf[0]}  ${pf[1]}`, cx + 40, cy + 63);
+  // Autor
+  let y = cy + 150;
+  const av = await loadImg(h.victim.avatarUrl);
+  ctx.save(); ctx.beginPath(); ctx.arc(cx + 80, y + 10, 44, 0, Math.PI * 2); ctx.fillStyle = h.victim.color; ctx.fill(); ctx.clip();
+  if (av) ctx.drawImage(av, cx + 36, y - 34, 88, 88);
+  else { ctx.font = `52px ${F}`; ctx.textAlign = 'center'; ctx.fillText(h.victim.avatar, cx + 80, y + 28); ctx.textAlign = 'left'; }
+  ctx.restore();
+  ctx.fillStyle = '#17134D'; ctx.font = `800 40px ${F}`; ctx.fillText(h.victim.name, cx + 144, y + 24);
+  y += 100;
+  const pad = cx + 40, tw = cw - 80;
+  const accent = PF_ACCENT[h.platform];
+  const twistBlock = (size, lines) => {
+    ctx.fillStyle = accent; ctx.font = `800 ${size}px ${F}`;
+    for (const l of wrapLines(ctx, h.twist, tw, lines)) { y += size * 1.15; ctx.fillText(l, pad, y); }
+  };
+  const answerBlock = (size, lines, label) => {
+    if (label) { y += 50; ctx.fillStyle = '#6a6790'; ctx.font = `700 28px ${F}`; ctx.fillText(label, pad, y); }
+    ctx.fillStyle = '#17134D'; ctx.font = `500 ${size}px ${F}`;
+    for (const l of wrapLines(ctx, h.answer, tw, lines)) { y += size * 1.3; ctx.fillText(l, pad, y); }
+  };
+  if (h.platform === 'photo') {
+    const img = await loadImg(h.photo?.url);
+    const ph = 520;
+    if (img) {
+      const s = Math.max(cw / img.width, ph / img.height);
+      ctx.drawImage(img, cx + (cw - img.width * s) / 2, y + (ph - img.height * s) / 2, img.width * s, img.height * s);
+    } else { ctx.fillStyle = '#e4e2f3'; ctx.fillRect(cx, y, cw, ph); ctx.font = `120px ${F}`; ctx.fillText('📸', cx + cw / 2 - 60, y + ph / 2 + 40); }
+    y += ph + 10;
+    ctx.fillStyle = '#17134D'; ctx.font = `800 40px ${F}`;
+    for (const l of wrapLines(ctx, `${h.victim.name}: ${h.twist}`, tw, 3)) { y += 50; ctx.fillText(l, pad, y); }
+  } else if (h.platform === 'social') {
+    ctx.fillStyle = '#17134D'; ctx.font = `500 50px ${F}`;
+    for (const l of wrapLines(ctx, h.answer, tw, 6)) { y += 64; ctx.fillText(l, pad, y); }
+    y += 20; twistBlock(56, 2);
+  } else {
+    const labels = { news: ['', 'Kommentar:'], crowd: ['Spendenprojekt', 'Unterstützer sagt:'], checkin: ['📍', 'Bewertung:'], job: ['Profil von', 'Besondere Fähigkeit:'], video: ['', 'Top-Kommentar:'] }[h.platform];
+    if (labels[0]) { ctx.fillStyle = '#6a6790'; ctx.font = `700 28px ${F}`; y += 10; ctx.fillText(labels[0], pad, y); }
+    twistBlock(62, 4);
+    if (h.platform === 'checkin') { y += 60; ctx.fillStyle = '#FFB800'; ctx.font = `48px ${F}`; ctx.fillText('★'.repeat(h.stars) + '☆'.repeat(5 - h.stars), pad, y); }
+    answerBlock(44, 5, labels[1]);
+  }
+  ctx.restore();
+  // Fußzeile
+  y = cy + ch + 90;
+  ctx.fillStyle = '#C8C4FF'; ctx.font = `600 32px ${F}`;
+  if (h.prompt) for (const l of wrapLines(ctx, `Die Frage war: ${h.prompt}`, W - 140, 2)) { ctx.fillText(l, 70, y); y += 42; }
+  ctx.fillStyle = '#F5F5FF'; ctx.font = `800 34px ${F}`;
+  ctx.fillText(`Verdreht von ${h.twister.name} · ${h.votes} ${h.votes === 1 ? 'Stimme' : 'Stimmen'}${h.reactions ? ` · ${h.reactions} Reaktionen` : ''}`, 70, Math.max(y + 10, H - 70));
+  return new Promise((resolve) => {
+    try { c.toBlob((b) => resolve(b), 'image/png'); } catch { resolve(null); }
+  });
+}
+
+const hlCache = new Map();
+async function highlightBlob(h) {
+  const key = `${h.round}|${h.twist}|${h.victim.id}`;
+  if (!hlCache.has(key)) hlCache.set(key, renderHighlight(h));
+  return hlCache.get(key);
+}
+async function saveHighlight(h) {
+  const blob = await highlightBlob(h);
+  if (!blob) { toast('Das Bild konnte nicht erstellt werden.'); return; }
+  const name = `ruf-ruiniert-runde-${h.round}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Ruf Ruiniert – Best Burn' }); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function drawHighlightThumbs() {
+  const list = $('#hllist');
+  if (!list) return;
+  for (const btn of $$('[data-hl]', list)) {
+    const h = S.highlights[+btn.dataset.hl];
+    const blob = await highlightBlob(h);
+    if (!btn.isConnected) return;
+    btn.innerHTML = blob ? `<img src="${URL.createObjectURL(blob)}" alt="Best Burn Runde ${h.round}"><span class="hl-save">Speichern</span>` : '<span class="hl-ph">Bild nicht verfügbar</span>';
+  }
+}
+
 // Intro vor jeder Runde
 const PF_INTRO = {
   social: 'Ihr schreibt einen Post. Jemand anderes hängt den Hashtag dran.',
@@ -1249,7 +1516,10 @@ document.addEventListener('visibilitychange', () => {
 // Zuletzt besuchten Raum wieder betreten (auch nach Tab schließen, bis zu 6 Stunden)
 const saved = store.get('rr-session');
 const urlCode = new URLSearchParams(location.search).get('r');
-if (saved) {
+const tvCode = new URLSearchParams(location.search).get('tv');
+if (tvCode && /^[A-Za-z]{4}$/.test(tvCode)) {
+  startTv(tvCode);
+} else if (saved) {
   try {
     const s = JSON.parse(saved);
     const fresh = Date.now() - (s.at || 0) < 6 * 60 * 60 * 1000;

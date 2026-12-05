@@ -185,7 +185,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   ['a', 'b', 'c'].forEach((id) => f.join(id, id));
   f.updateSettings('a', { family: true, categories: ['peinlich'] });
   f.start('a');
-  assert.ok(f.items.every((x) => ['geld', 'alltag', 'schule'].includes(x.category)));
+  assert.ok(f.items.every((x) => ['geld', 'alltag', 'schule', 'verrueckt'].includes(x.category)));
   console.log('✓ Kategorien: Auswahl greift, Familienmodus sperrt spicy');
 }
 // Unfertige Antworten werden bei Zeitablauf genommen
@@ -395,5 +395,47 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   g.start('a');
   assert.throws(() => g.updateProfile('a', { name: 'X' }), /Lobby/);
   console.log('✓ Profil: Name, Emoji, Farbe, eigenes Bild');
+}
+// Spieldauer, Fragen merken, Reaktionen, TV, Highlights
+{
+  const { g, until } = makeGame(25);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { gameLength: 'kurz', seen: ['Wie war dein schlimmstes Date?'], categories: ['liebe'] });
+  assert.equal(g.viewFor('a').totalRounds, 2);
+  g.start('a');
+  assert.equal(g.platforms.length, 2);
+  assert.ok(!g.items.some((x) => x.prompt === 'Wie war dein schlimmstes Date?'));
+  const ex = { phase: 'answer', round: 1 };
+  ['a', 'b', 'c'].forEach((id) => g.submit(id, 'x ' + id, ex));
+  ['a', 'b', 'c'].forEach((id) => g.submit(id, 'y ' + id, { phase: 'twist', round: 1 }));
+  assert.equal(g.phase, 'reveal');
+  assert.ok(g.react('b', '🔥')); assert.ok(g.react('c', '🔥'));
+  assert.ok(!g.react('b', '🍌'));
+  assert.equal(g.items[0].reactions, 2);
+  // TV darf nicht abstimmen und ist kein Spieler
+  assert.equal(g.viewFor('tv-1').you.role, 'tv');
+  while (g.phase === 'reveal') g.next('a', { phase: 'reveal', round: 1, revealIndex: g.revealIndex });
+  assert.ok(g.viewFor('tv-1').posts.every((p) => !p.canVote));
+  g.vote('tv-1', g.items[0].id);
+  assert.equal(g.items[0].votes.length, 0);
+  ['a', 'b', 'c'].forEach((id) => { const it = g.items.find((x) => g.canVote(id, x)); g.vote(id, it.id); });
+  assert.equal(g.phase, 'results');
+  assert.ok(g.highlights.length >= 1);
+  assert.ok(g.highlights[0].twister.name && g.highlights[0].victim.name);
+  g.next('a');
+  g.platforms[1] = 'photo';
+  until('twist'); until('reveal'); until('vote'); until('results');
+  g.next('a');
+  assert.equal(g.phase, 'end');
+  const v = g.viewFor('a');
+  assert.ok(v.played.length >= 3 && v.highlights.length >= 1);
+  assert.ok(!g.viewFor('b').played);
+  // Nochmal spielen: Fragen der ersten Partie kommen nicht wieder
+  const used = new Set(v.played);
+  g.playAgain('a');
+  g.start('a');
+  assert.ok(g.items.every((x) => !used.has(x.prompt)));
+  g.updateSettings('a', {});
+  console.log('✓ Spieldauer, Fragen merken, Reaktionen, TV, Highlights');
 }
 console.log('Alles grün.');
