@@ -47,7 +47,7 @@ function connect() {
       render();
     } else if (msg.type === 'error') {
       toast(msg.msg);
-      if (msg.fatal) { fatal = true; leave(msg.code === 'kicked'); toast(msg.msg); }
+      if (msg.fatal) { fatal = true; leave(msg.code === 'kicked' || msg.code === 'closed'); toast(msg.msg); }
     }
   };
   ws.onclose = () => {
@@ -397,6 +397,7 @@ const screens = {
       </ol></details>
       ${host ? `<div class="actions">
         <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
+        <button class="btn ghost danger" data-act="close">Raum schließen</button>
       </div>` : `<div class="actions"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
     </div>`;
   },
@@ -546,8 +547,8 @@ const screens = {
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
       ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${esc(p.avatar)} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
       <div class="actions">
-        ${host ? '<button class="btn" data-act="again">Nochmal spielen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>`}
-        <button class="btn ghost" data-act="leave">Raum verlassen</button>
+        ${host ? '<button class="btn" data-act="again">Nochmal spielen</button><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>
+        <button class="btn ghost" data-act="leave">Raum verlassen</button>`}
       </div>
     </div>`;
   },
@@ -745,6 +746,17 @@ async function act(name, el) {
     }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
+    case 'close':
+      // Zweimal tippen, damit niemand aus Versehen alle rauswirft
+      if (!el.classList.contains('armed')) {
+        el.classList.add('armed');
+        el.textContent = 'Wirklich schließen? Nochmal tippen';
+        vibrate(20);
+        setTimeout(() => { if (el.isConnected) { el.classList.remove('armed'); el.textContent = 'Raum schließen'; } }, 3000);
+        return;
+      }
+      send({ t: 'close' });
+      break;
     case 'leave': leave(); break;
     case 'mute':
       muted = !muted;

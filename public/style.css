@@ -474,7 +474,7 @@ body.stage-dark .timer::before { background: var(--ink); }
 #toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translate(-50%, 20px); opacity: 0; z-index: 60;
   background: var(--paper); color: var(--ink); font-weight: 700; padding: 12px 18px; border-radius: 14px; border: 2.5px solid var(--ink);
-  box-shadow: 0 5px 0 var(--ink); max-width: calc(100% - 36px); pointer-events: none; transition: all .25s;
+  box-shadow: 0 5px 0 var(--ink); width: max-content; max-width: calc(100% - 36px); text-align: center; pointer-events: none; transition: all .25s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #netbar { position: fixed; top: 0; left: 0; right: 0; z-index: 70; background: var(--pink); color: #fff; text-align: center; font-weight: 700; font-size: 14px; padding: calc(var(--safe-t) + 6px) 10px 6px; }
@@ -493,3 +493,7 @@ body.stage-dark .timer::before { background: var(--ink); }
 .pchip.confirm .badge { display: none; }
 .pchip.confirm::after { content: 'Entfernen?'; font-size: 13px; font-weight: 800; flex: none; }
 .pchip.confirm .nm { display: none; }
+
+/* Raum schließen */
+.btn.ghost.danger { color: #FFB3CB; border-color: rgba(255,61,127,.5); }
+.btn.ghost.danger.armed { background: var(--pink); color: #fff; border-color: var(--ink); }

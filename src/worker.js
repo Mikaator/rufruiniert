@@ -157,6 +157,10 @@ export class Room {
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.photos.clear(); break;
           case 'avatar': g.changeAvatar(id); break;
+          case 'close':
+            g.requireHost(id);
+            this.closeRoom();
+            return;
           case 'kick':
             if (g.kick(id, msg.playerId)) {
               for (const [sock, sid] of this.sockets) {
@@ -185,6 +189,20 @@ export class Room {
       this.game.leave(id);
       this.broadcast();
     }
+    this.armIdle();
+  }
+
+  // Host schließt den Raum: alle rauswerfen, Code wird wieder frei
+  closeRoom() {
+    for (const [sock] of this.sockets) {
+      this.send(sock, { type: 'error', fatal: true, code: 'closed', msg: 'Der Host hat den Raum geschlossen.' });
+      try { sock.close(4000, 'closed'); } catch { /* schon zu */ }
+    }
+    this.sockets.clear();
+    if (this.game?.timer) this.game.cancel(this.game.timer);
+    if (this.game) this.game.seq++;
+    this.game = null;
+    this.photos.clear();
     this.armIdle();
   }
 
