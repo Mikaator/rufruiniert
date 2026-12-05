@@ -163,8 +163,30 @@ async function keepAwake() {
 
 function photoHTML(photo) {
   if (!photo) return '';
-  return `<div class="photo" style="--h:${hash(photo.d) % 360}"><span class="emo">${esc(photo.e)}</span><small>${esc(photo.d)}</small></div>`;
+  return `<div class="photo"><img src="${esc(photo.url)}" alt="" decoding="async"></div>`;
 }
+
+// Foto aus der Galerie verkleinern, damit der Upload schnell geht
+async function shrinkPhoto(file, max = 1280) {
+  let src = null;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* Fallback unten */ }
+  if (!src) {
+    src = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Dieses Foto kann dein Browser nicht öffnen.'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  const scale = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.82));
+}
+
+let photoChoice = null; // Index der Auswahl oder { blob, url } für ein eigenes Foto
 
 // Ein Beitrag im Stil der jeweiligen Plattform
 function postHTML(p, { mini = false, placeholder = '' } = {}) {
@@ -372,10 +394,18 @@ const screens = {
         isAud ? 'Gleich wird es peinlich.' : 'Warte, bis alle fertig sind.')}</div>`;
     }
     if (t.type === 'photo') {
+      photoChoice = null;
       return `${topbar()}<div class="body">
         <div class="prompt-card"><span class="kicker">📸 Finale</span><h1>Welches Foto kommt in dein Profil?</h1>
         <p class="secret">Jemand anderes schreibt gleich die Bildunterschrift – in deinem Namen.</p></div>
-        <div class="photos">${t.options.map((o, i) => `<button class="photo-pick" data-photo="${i}">${photoHTML(o)}<b>${esc(o.d)}</b></button>`).join('')}</div>
+        <div class="photo-grid" id="pgrid">
+          ${t.options.map((o, i) => `<button class="pg-item" data-photo="${i}" aria-label="Zufallsfoto ${i + 1}"><img src="${esc(o.url)}" alt="" decoding="async" onerror="this.remove()"></button>`).join('')}
+          <label class="pg-item pg-upload" id="pgup">
+            <input type="file" accept="image/*" id="pfile" hidden>
+            <span class="pg-up-inner"><span class="ico">🖼️</span>Aus Galerie</span>
+          </label>
+        </div>
+        <div class="actions"><button class="btn" data-act="photo-ok" id="photook" disabled>Foto auswählen</button></div>
       </div>`;
     }
     return `${topbar()}<div class="body">
@@ -581,7 +611,35 @@ setInterval(tick, 250);
 function bind() {
   $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
   $$('[data-set]').forEach((sw) => sw.addEventListener('change', () => send({ t: 'settings', patch: { [sw.dataset.set]: sw.checked } })));
-  $$('[data-photo]').forEach((b) => b.addEventListener('click', () => { vibrate(20); sfx.send(); send({ t: 'photo', index: +b.dataset.photo }); }));
+  $$('[data-photo]').forEach((b) => b.addEventListener('click', () => {
+    vibrate(15);
+    photoChoice = +b.dataset.photo;
+    $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === b));
+    const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Dieses Foto nehmen';
+  }));
+  const pfile = $('#pfile');
+  if (pfile) {
+    pfile.addEventListener('change', async () => {
+      const file = pfile.files && pfile.files[0];
+      if (!file) return;
+      const tile = $('#pgup');
+      tile.classList.add('busy');
+      try {
+        const blob = await shrinkPhoto(file);
+        if (!blob) throw new Error('Das Foto konnte nicht gelesen werden.');
+        if (photoChoice && photoChoice.url) URL.revokeObjectURL(photoChoice.url);
+        photoChoice = { blob, url: URL.createObjectURL(blob) };
+        tile.innerHTML = `<img src="${photoChoice.url}" alt="Dein Foto"><span class="pg-tag">Dein Foto</span>`;
+        tile.appendChild(pfile);
+        $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === tile));
+        const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Eigenes Foto hochladen';
+      } catch (err) {
+        toast(err.message || 'Das Foto konnte nicht gelesen werden.');
+      } finally {
+        tile.classList.remove('busy');
+      }
+    });
+  }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
   const plist = $('#plist');
   if (plist) {
@@ -640,6 +698,22 @@ async function act(name, el) {
       break;
     }
     case 'next': send({ t: 'next' }); break;
+    case 'photo-ok': {
+      if (photoChoice === null) return;
+      vibrate(25); sfx.send();
+      if (typeof photoChoice === 'number') { send({ t: 'photo', index: photoChoice }); break; }
+      el.disabled = true; el.textContent = 'Wird hochgeladen …';
+      try {
+        const res = window.__fakeUpload
+          ? await window.__fakeUpload(photoChoice.blob)
+          : await fetch(`/api/photo/${S.code}?pid=${encodeURIComponent(myId)}`, { method: 'POST', body: photoChoice.blob, headers: { 'content-type': 'image/jpeg' } }).then((r) => r.json());
+        if (!res.ok) throw new Error(res.error);
+      } catch (err) {
+        toast(err.message || 'Hochladen hat nicht geklappt. Versuch es nochmal.');
+        el.disabled = false; el.textContent = 'Eigenes Foto hochladen';
+      }
+      break;
+    }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
     case 'leave': leave(); break;

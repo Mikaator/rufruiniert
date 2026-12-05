@@ -3,6 +3,15 @@ import { Game } from './game.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // ohne I und O
 const ROOM_IDLE_MS = 20 * 60 * 1000;
+const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
+
+// Nur echte Bilddateien annehmen (an den ersten Bytes erkannt)
+function sniffImage(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
 
 function newCode() {
   const buf = new Uint8Array(4);
@@ -27,6 +36,12 @@ export default {
       return json({ error: 'Gerade ist kein Raum frei. Versuch es gleich nochmal.' }, 503);
     }
 
+    const media = url.pathname.match(/^\/(?:api\/photo|img)\/([A-Za-z]{4})(?:\/[\w-]+)?$/);
+    if (media) {
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(media[1].toUpperCase()));
+      return stub.fetch(request);
+    }
+
     const ws = url.pathname.match(/^\/ws\/([A-Za-z]{4})$/);
     if (ws) {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket erwartet', { status: 426 });
@@ -45,6 +60,7 @@ export class Room {
     this.env = env;
     this.game = null;
     this.sockets = new Map(); // WebSocket -> Spieler-ID
+    this.photos = new Map();  // hochgeladene Fotos fürs Finale
     this.idleTimer = null;
   }
 
@@ -54,8 +70,34 @@ export class Room {
     if (url.pathname === '/init') {
       if (this.game) return new Response('belegt', { status: 409 });
       this.game = new Game(url.searchParams.get('code'), { onChange: () => this.broadcast() });
+      this.photos.clear();
       this.armIdle();
       return new Response('ok');
+    }
+
+    const upload = url.pathname.match(/^\/api\/photo\/([A-Za-z]{4})$/);
+    if (upload && request.method === 'POST') {
+      if (!this.game) return json({ error: 'Diesen Raum gibt es nicht mehr.' }, 404);
+      const pid = url.searchParams.get('pid') || '';
+      if (!this.game.canUpload(pid)) return json({ error: 'Gerade kannst du kein Foto hochladen.' }, 409);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > MAX_PHOTO_BYTES) return json({ error: 'Das Foto ist zu groß.' }, 413);
+      const type = sniffImage(new Uint8Array(buf.slice(0, 12)));
+      if (!type) return json({ error: 'Das ist kein Foto, das wir lesen können.' }, 415);
+      const key = crypto.randomUUID();
+      this.photos.set(key, { buf, type });
+      this.game.setUploadedPhoto(pid, `/img/${this.game.code}/${key}`);
+      this.broadcast();
+      return json({ ok: true });
+    }
+
+    const img = url.pathname.match(/^\/img\/[A-Za-z]{4}\/([\w-]+)$/);
+    if (img) {
+      const photo = this.photos.get(img[1]);
+      if (!photo) return new Response('Nicht gefunden', { status: 404 });
+      return new Response(photo.buf, {
+        headers: { 'content-type': photo.type, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' },
+      });
     }
 
     const pair = new WebSocketPair();
@@ -80,7 +122,7 @@ export class Room {
     this.idleTimer = null;
     if (this.sockets.size === 0) {
       this.idleTimer = setTimeout(() => {
-        if (this.sockets.size === 0) this.game = null; // Raumcode wird wieder frei
+        if (this.sockets.size === 0) { this.game = null; this.photos.clear(); } // Raumcode wird wieder frei
       }, ROOM_IDLE_MS);
     }
   }
@@ -113,7 +155,7 @@ export class Room {
           case 'vote': g.vote(id, msg.itemId); break;
           case 'next': g.next(id); break;
           case 'censor': g.censor(id, msg.itemId); break;
-          case 'again': g.playAgain(id); break;
+          case 'again': g.playAgain(id); if (g.phase === 'lobby') this.photos.clear(); break;
           case 'avatar': g.changeAvatar(id); break;
           case 'kick':
             if (g.kick(id, msg.playerId)) {

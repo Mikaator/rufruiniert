@@ -151,4 +151,24 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.throws(() => g.kick('b', 'a'));
   console.log('✓ Host kann entfernen, Tier wechselt');
 }
+// Finale: fünf Fotos, eigenes Foto hochladen
+{
+  const { g } = makeGame(13);
+  ['a', 'b', 'c', 'd'].forEach((id) => g.join(id, id));
+  g.start('a');
+  g.platforms[g.round - 1] = 'photo';
+  g.round = 3; g.startRound();
+  assert.equal(g.phase, 'answer');
+  const v = g.viewFor('a');
+  assert.equal(v.task.options.length, 5);
+  assert.ok(v.task.options.every((o) => o.url.startsWith('https://picsum.photos/seed/')));
+  assert.equal(new Set(v.task.options.map((o) => o.url)).size, 5);
+  assert.ok(g.canUpload('a'));
+  assert.ok(g.setUploadedPhoto('a', '/img/TEST/x'));
+  assert.ok(!g.canUpload('a'));
+  g.pickPhoto('b', 4); g.pickPhoto('c', 2); g.pickPhoto('d', 99);
+  assert.equal(g.phase, 'twist');
+  assert.equal(g.items.find((x) => x.victimId === 'a').photo.url, '/img/TEST/x');
+  console.log('✓ Finale: 5 Zufallsfotos + eigener Upload');
+}
 console.log('Alles grün.');

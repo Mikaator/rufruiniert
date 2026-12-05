@@ -1,5 +1,5 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
-import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, PROMPTS, PHOTOS, FALLBACK } from './content.js';
+import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, PROMPTS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
@@ -9,7 +9,7 @@ export const TOTAL_ROUNDS = 4;
 const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B'];
 const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖', '🐝', '🐧', '🦝', '🐌', '🦩', '🐳'];
 // Sekunden pro Phase
-const TIMES = { answer: 80, photo: 30, twist: 80, vote: 40, reveal: 10 };
+const TIMES = { answer: 80, photo: 60, twist: 80, vote: 40, reveal: 10 };
 
 const shuffle = (arr, rand) => {
   const a = [...arr];
@@ -196,11 +196,14 @@ export class Game {
     const order = shuffle(this.players, this.rand);
     let pool = [];
     if (platform !== FINAL_PLATFORM) {
-      pool = PROMPTS[platform].filter((p) => !(this.settings.family && p.spicy)).map((p) => p.q);
-      const fresh = pool.filter((q) => !this.usedPrompts.has(q));
-      pool = shuffle(fresh.length >= order.length ? fresh : pool, this.rand);
+      // Ohne Familienmodus kommen die spicy Fragen zuerst dran
+      const all = PROMPTS[platform].filter((p) => !(this.settings.family && p.spicy));
+      const fresh = all.filter((p) => !this.usedPrompts.has(p.q));
+      const base = fresh.length >= order.length ? fresh : all;
+      const spicy = shuffle(base.filter((p) => p.spicy), this.rand);
+      const mild = shuffle(base.filter((p) => !p.spicy), this.rand);
+      pool = [...spicy, ...mild].map((p) => p.q);
     }
-    let photoPool = shuffle(PHOTOS.filter((_, i) => !this.usedPhotos.has(i)).map((p) => PHOTOS.indexOf(p)), this.rand);
 
     this.items = order.map((victim, i) => {
       const twister = order[(i + 1) % order.length];
@@ -215,10 +218,12 @@ export class Game {
         votes: [], audienceVotes: [], censored: false, autoFilled: false,
       };
       if (platform === FINAL_PLATFORM) {
-        if (photoPool.length < 2) photoPool = shuffle(PHOTOS.map((_, k) => k), this.rand);
-        const a = photoPool.pop(), b = photoPool.pop();
-        this.usedPhotos.add(a); this.usedPhotos.add(b);
-        item.photoOptions = [PHOTOS[a], PHOTOS[b]];
+        item.photoOptions = Array.from({ length: PHOTO_CHOICES }, () => {
+          let seed;
+          do { seed = Math.floor(this.rand() * 1e9).toString(36); } while (this.usedPhotos.has(seed));
+          this.usedPhotos.add(seed);
+          return { url: randomPhotoUrl(seed) };
+        });
       } else {
         item.prompt = pool[i % pool.length];
         this.usedPrompts.add(item.prompt);
@@ -255,8 +260,24 @@ export class Game {
     if (this.phase !== 'answer') return;
     const item = this.items.find((x) => x.victimId === id);
     if (!item || item.platform !== FINAL_PLATFORM || item.photo) return;
-    item.photo = item.photoOptions[index === 1 ? 1 : 0];
+    const i = Number.isInteger(index) && index >= 0 && index < item.photoOptions.length ? index : 0;
+    item.photo = item.photoOptions[i];
     if (this.items.every((x) => x.photo)) this.toTwist();
+  }
+
+  // Eigenes Foto aus der Galerie (vom Worker gespeichert, hier nur die URL)
+  canUpload(id) {
+    if (this.phase !== 'answer') return false;
+    const item = this.items.find((x) => x.victimId === id);
+    return !!(item && item.platform === FINAL_PLATFORM && !item.photo);
+  }
+
+  setUploadedPhoto(id, url) {
+    if (!this.canUpload(id)) return false;
+    const item = this.items.find((x) => x.victimId === id);
+    item.photo = { url, own: true };
+    if (this.items.every((x) => x.photo)) this.toTwist();
+    return true;
   }
 
   toTwist() {
