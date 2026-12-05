@@ -12,7 +12,8 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **Punkte:** 100 pro Stimme für den Verdreher, 20 Mitleidspunkte pro Stimme fürs Opfer und 150 Bonus für den Best Burn. Das Publikum zählt gemeinsam als eine Stimme.
 - **Nur echte Leute, kein Bot.** Zu dritt darf man auch für den Beitrag mit der eigenen Antwort stimmen, nur nie für die eigene Verdrehung.
 - **Extras:** synthetisierte Soundeffekte (abschaltbar), Bildschirm bleibt während des Spiels an, Tier per Tipp wechseln, Host kann Leute aus der Lobby entfernen, als App zum Homescreen hinzufügbar.
-- **Host-Optionen:** familienfreundliche Fragen, längere Timer für Streams und Zensieren einzelner Beiträge während der Enthüllung.
+- **Host-Optionen:** Zeiten pro Phase einstellbar (auch ohne Limit), familienfreundliche Fragen, längere Timer für Streams, Zensieren einzelner Beiträge, „Nicht mehr warten“ bei Nachzüglern und Raum schließen.
+- **Zeitablauf:** Unfertige Antworten werden übernommen. Was nach Ablauf noch ankommt, wird verworfen und landet nie in der nächsten Phase.
 
 ## Technik
 

@@ -205,4 +205,38 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(mine.twist === 'fast fertig' || mine.twist === '#FastFertig');
   console.log('✓ Zeit abgelaufen: Entwürfe werden übernommen');
 }
+// Verspätete Antwort landet nicht in der nächsten Phase
+{
+  const { g, until } = makeGame(17);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.start('a');
+  g.draft('a', 'meine Antwort', undefined, { phase: 'answer', round: 1 });
+  until('twist');
+  assert.throws(() => g.submit('a', 'meine Antwort', { phase: 'answer', round: 1 }), /Zu spät/);
+  g.draft('a', 'alter Entwurf', undefined, { phase: 'answer', round: 1 });
+  const mine = g.items.find((x) => x.twisterId === 'a');
+  assert.equal(mine.twist, null);
+  assert.ok(!mine.twistDraft);
+  assert.equal(g.items.find((x) => x.victimId === 'a').answer, 'meine Antwort');
+  console.log('✓ Zu spät abgeschickt: landet nicht in der nächsten Phase');
+}
+// Zeiten einstellbar, 0 = kein Limit
+{
+  const { g, advance } = makeGame(18);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { times: { answer: 0, vote: 20, reveal: 999 } });
+  assert.equal(g.settings.times.answer, 0);
+  assert.equal(g.settings.times.vote, 20);
+  assert.equal(g.settings.times.reveal, 10);
+  g.start('a');
+  assert.equal(g.deadline, null);
+  advance(10 * 60 * 1000);
+  assert.equal(g.phase, 'answer');
+  g.submit('a', 'fertig', { phase: 'answer', round: 1 });
+  g.next('a', { phase: 'answer', round: 1 });
+  assert.equal(g.phase, 'twist');
+  g.next('a', { phase: 'answer', round: 1 }); // doppelt getippt: nichts passiert
+  assert.equal(g.phase, 'twist');
+  console.log('✓ Zeiten einstellbar, ohne Limit bleibt die Phase offen, Host kann weiter');
+}
 console.log('Alles grün.');

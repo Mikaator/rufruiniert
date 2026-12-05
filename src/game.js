@@ -9,7 +9,15 @@ export const TOTAL_ROUNDS = 4;
 const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B'];
 const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖', '🐝', '🐧', '🦝', '🐌', '🦩', '🐳'];
 // Sekunden pro Phase
-const TIMES = { answer: 80, photo: 60, twist: 80, vote: 40, reveal: 10 };
+// Standardzeiten in Sekunden. 0 heißt: kein Zeitlimit (beim Aufdecken: Host tippt weiter).
+export const DEFAULT_TIMES = { answer: 80, twist: 80, vote: 40, photo: 60, reveal: 10 };
+export const TIME_OPTIONS = {
+  answer: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
+  twist: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
+  vote: [0, 15, 20, 30, 40, 60, 90, 120],
+  photo: [0, 20, 30, 45, 60, 90, 120, 180],
+  reveal: [0, 6, 8, 10, 12, 15, 20, 30],
+};
 
 const shuffle = (arr, rand) => {
   const a = [...arr];
@@ -39,7 +47,7 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES] };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES } };
     this.kicked = new Set();
     this.resetMatch();
   }
@@ -72,6 +80,7 @@ export class Game {
     if (this.timer) this.cancel(this.timer);
     const token = ++this.seq;
     if (seconds == null) { this.deadline = null; this.timer = null; return token; }
+    if (!seconds) { this.deadline = null; this.timer = null; return token; } // kein Zeitlimit
     const ms = seconds * 1000 * this.factor(phase);
     this.deadline = this.now() + ms;
     this.timer = this.schedule(ms, () => {
@@ -159,6 +168,11 @@ export class Game {
     if (this.phase !== 'lobby') return;
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
+    if (patch.times && typeof patch.times === 'object') {
+      for (const [k, v] of Object.entries(patch.times)) {
+        if (TIME_OPTIONS[k] && TIME_OPTIONS[k].includes(v)) this.settings.times[k] = v;
+      }
+    }
     if (Array.isArray(patch.categories)) {
       const valid = patch.categories.filter((c) => CATEGORIES.some((x) => x.id === c));
       if (valid.length) this.settings.categories = [...new Set(valid)];
@@ -233,7 +247,7 @@ export class Game {
     this.results = null;
     this.revealIndex = -1;
     this.phase = 'answer';
-    this.setTimer('answer', platform === FINAL_PLATFORM ? TIMES.photo : TIMES.answer);
+    this.setTimer('answer', platform === FINAL_PLATFORM ? this.settings.times.photo : this.settings.times.answer);
   }
 
   // Fragen aus den gewählten Kategorien, jede Frage nur einmal pro Partie
@@ -256,7 +270,16 @@ export class Game {
     return out;
   }
 
-  submit(id, text) {
+  // Gehört eine Nachricht noch zur aktuellen Phase? Verhindert, dass eine
+  // zu spät abgeschickte Antwort in der nächsten Phase landet.
+  isCurrent(expect) {
+    if (!expect) return true;
+    if (expect.phase !== this.phase || expect.round !== this.round) return false;
+    return expect.revealIndex == null || expect.revealIndex === this.revealIndex;
+  }
+
+  submit(id, text, expect) {
+    if (!this.isCurrent(expect)) throw new Error('Zu spät – die Zeit war schon um. Dein letzter Stand wurde genommen.');
     if (this.phase === 'answer') {
       const item = this.items.find((x) => x.victimId === id);
       if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
@@ -276,7 +299,8 @@ export class Game {
   }
 
   // Zwischenstand beim Tippen: wird genommen, wenn die Zeit abläuft
-  draft(id, text, photo) {
+  draft(id, text, photo, expect) {
+    if (!this.isCurrent(expect)) return;
     if (this.phase === 'answer') {
       const item = this.items.find((x) => x.victimId === id);
       if (!item) return;
@@ -330,7 +354,7 @@ export class Game {
       }
     }
     this.phase = 'twist';
-    this.setTimer('twist', TIMES.twist);
+    this.setTimer('twist', this.settings.times.twist);
   }
 
   toReveal() {
@@ -343,14 +367,14 @@ export class Game {
     this.items = shuffle(this.items, this.rand);
     this.phase = 'reveal';
     this.revealIndex = 0;
-    this.setTimer('reveal', TIMES.reveal);
+    this.setTimer('reveal', this.settings.times.reveal);
   }
 
   nextReveal() {
     if (this.phase !== 'reveal') return;
     this.revealIndex++;
     if (this.revealIndex >= this.items.length) this.toVote();
-    else this.setTimer('reveal', TIMES.reveal);
+    else this.setTimer('reveal', this.settings.times.reveal);
   }
 
   censor(id, itemId) {
@@ -380,7 +404,7 @@ export class Game {
     if (open.length < 2) { this.toResults(); return; }
     this.phase = 'vote';
     this.revealIndex = this.items.length - 1;
-    this.setTimer('vote', TIMES.vote);
+    this.setTimer('vote', this.settings.times.vote);
     this.checkVotesDone();
   }
 
@@ -429,8 +453,11 @@ export class Game {
     this.setTimer('results', null);
   }
 
-  next(id) {
+  next(id, expect) {
     this.requireHost(id);
+    if (!this.isCurrent(expect)) return; // doppelt getippt
+    // Host muss nicht auf Nachzügler warten
+    if (['answer', 'twist', 'vote'].includes(this.phase)) { this.onTimeout(); return; }
     if (this.phase === 'reveal') this.nextReveal();
     else if (this.phase === 'results') {
       if (this.round >= TOTAL_ROUNDS) { this.phase = 'end'; this.setTimer('end', null); }
@@ -495,6 +522,7 @@ export class Game {
       hostName: this.player(this.hostId)?.name || null,
       settings: this.settings,
       minPlayers: MIN_PLAYERS,
+      timeOptions: this.phase === 'lobby' ? TIME_OPTIONS : undefined,
       categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
       players: this.players.map((p) => ({

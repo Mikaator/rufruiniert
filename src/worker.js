@@ -150,13 +150,13 @@ export class Room {
         switch (msg.t) {
           case 'settings': g.updateSettings(id, msg.patch || {}); break;
           case 'start': g.start(id); break;
-          case 'submit': g.submit(id, msg.text); break;
+          case 'submit': g.submit(id, msg.text, msg.expect); break;
           case 'photo': g.pickPhoto(id, msg.index); break;
           case 'vote': g.vote(id, msg.itemId); break;
-          case 'next': g.next(id); break;
+          case 'next': g.next(id, msg.expect); break;
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.photos.clear(); break;
-          case 'draft': g.draft(id, msg.text, msg.photo); return; // kein Broadcast nötig
+          case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
           case 'close':
             g.requireHost(id);

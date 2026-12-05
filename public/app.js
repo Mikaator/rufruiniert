@@ -59,6 +59,16 @@ function connect() {
   };
 }
 
+const TIME_ROWS = [['answer', 'Antworten'], ['twist', 'Verdrehen'], ['vote', 'Abstimmen'], ['photo', 'Foto im Finale'], ['reveal', 'Aufdecken pro Beitrag']];
+const fmtTime = (k, v) => {
+  if (!v) return k === 'reveal' ? 'Host tippt' : 'Kein Limit';
+  return v >= 60 && v % 60 === 0 ? `${v / 60} Min.` : v >= 60 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')} Min.` : `${v} Sek.`;
+};
+
+// Phase + Runde mitschicken, damit der Server Verspätetes verwirft
+const expect = () => ({ phase: S.phase, round: S.round });
+const timeLeft = () => (S && S.deadline ? S.deadline - (Date.now() + offset) : Infinity);
+
 function send(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
@@ -283,7 +293,13 @@ function doneList() {
 }
 
 function waitHTML(emoji, title, text) {
-  return `<div class="wait"><div class="big">${emoji}</div><h1>${title}</h1>${text ? `<p class="lead">${text}</p>` : ''}${doneList()}</div>`;
+  return `<div class="wait"><div class="big">${emoji}</div><h1>${title}</h1>${text ? `<p class="lead">${text}</p>` : ''}${doneList()}</div>${hostSkip()}`;
+}
+// Host kann weitermachen, ohne auf Nachzügler zu warten
+function hostSkip() {
+  if (!S.you.isHost) return '';
+  return `<div class="actions"><button class="btn ghost" data-act="next">Nicht mehr warten</button>
+    <p class="small" style="text-align:center">Wer noch tippt, dessen Zwischenstand wird genommen.</p></div>`;
 }
 
 // ---------- Startseite ----------
@@ -383,10 +399,23 @@ const screens = {
             <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : ''}</button>`;
         }).join('')}</div>
       </section>
+      <section class="times">
+        <h2>Zeiten</h2>
+        ${TIME_ROWS.map(([k, label]) => {
+          const v = S.settings.times[k];
+          const opts = S.timeOptions[k];
+          const i = opts.indexOf(v);
+          return `<div class="trow"><span class="tl">${label}</span>
+            ${host ? `<button class="tstep" data-time="${k}" data-dir="-1" ${i <= 0 ? 'disabled' : ''} aria-label="${label} kürzer">−</button>` : ''}
+            <b class="tv">${fmtTime(k, v)}</b>
+            ${host ? `<button class="tstep" data-time="${k}" data-dir="1" ${i >= opts.length - 1 ? 'disabled' : ''} aria-label="${label} länger">+</button>` : ''}
+          </div>`;
+        }).join('')}
+      </section>
       ${host ? `<section class="settings">
         <label class="toggle"><span class="txt"><b>Familienfreundlich</b><span>Nur harmlose Fragen</span></span>
           <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
-        <label class="toggle"><span class="txt"><b>Längere Timer</b><span>Doppelte Zeit, gut für Streams</span></span>
+        <label class="toggle"><span class="txt"><b>Längere Timer</b><span>Verdoppelt alle Zeiten, gut für Streams</span></span>
           <input type="checkbox" class="switch" data-set="longTimers" ${S.settings.longTimers ? 'checked' : ''}></label>
       </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
       <details class="howto"><summary>So wird gespielt</summary><ol>
@@ -499,6 +528,7 @@ const screens = {
           </button>`;
         }).join('')}
       </div>
+      ${voted || !canAny ? hostSkip() : ''}
     </div>`;
   },
 
@@ -560,7 +590,7 @@ function keyFor() {
   if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done);
   if (S.phase === 'reveal') parts.push(S.revealIndex, S.posts[S.revealIndex]?.censored);
   if (S.phase === 'vote') parts.push(S.myVote, S.posts.map((p) => p.censored).join());
-  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join());
+  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join(), JSON.stringify(S.settings.times));
   return parts.join('|');
 }
 
@@ -637,6 +667,20 @@ function tick() {
   el.classList.toggle('urgent', left < 10000 && S.phase !== 'reveal');
   const secs = Math.ceil(left / 1000);
   edgeGlow(S.phase !== 'reveal' && left > 0 && left <= 5000 && needsAction());
+  const txt = $('#txt');
+  if (txt && (S.phase === 'answer' || S.phase === 'twist') && S.task && !S.task.done) {
+    // Kurz vor Schluss den aktuellen Stand sofort schicken
+    if (left <= 1200 && !txt.dataset.flushed && txt.value.trim()) {
+      txt.dataset.flushed = '1';
+      send({ t: 'draft', text: txt.value, expect: expect() });
+    }
+    // Bei 0 Sekunden nichts mehr annehmen, bis die nächste Phase da ist
+    if (left <= 0 && !txt.disabled) {
+      txt.disabled = true;
+      const btn = $('[data-act="submit"]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Zeit um – dein Stand zählt'; }
+    }
+  }
   if (S.phase !== 'reveal' && secs <= 5 && secs > 0 && secs !== tick.last) sfx.tick();
   tick.last = secs;
 }
@@ -648,7 +692,7 @@ function bind() {
   $$('[data-photo]').forEach((b) => b.addEventListener('click', () => {
     vibrate(15);
     photoChoice = +b.dataset.photo;
-    send({ t: 'draft', photo: photoChoice });
+    send({ t: 'draft', photo: photoChoice, expect: expect() });
     $$('#pgrid .pg-item').forEach((x) => x.classList.toggle('sel', x === b));
     const ok = $('#photook'); ok.disabled = false; ok.textContent = 'Dieses Foto nehmen';
   }));
@@ -676,6 +720,14 @@ function bind() {
     });
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  $$('[data-time]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.time;
+    const opts = S.timeOptions[k];
+    const i = opts.indexOf(S.settings.times[k]) + +b.dataset.dir;
+    if (i < 0 || i >= opts.length) return;
+    vibrate(8);
+    send({ t: 'settings', patch: { times: { [k]: opts[i] } } });
+  }));
   $$('[data-cat]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.cat;
     const cur = S.settings.categories.filter((c) => !(S.settings.family && S.categories.find((x) => x.id === c)?.spicy));
@@ -718,7 +770,8 @@ function bind() {
     let draftTimer = null;
     txt.addEventListener('input', () => {
       clearTimeout(draftTimer);
-      draftTimer = setTimeout(() => send({ t: 'draft', text: txt.value }), 300);
+      const tag = expect();
+      draftTimer = setTimeout(() => send({ t: 'draft', text: txt.value, expect: tag }), 250);
     });
     txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); act('submit'); } });
     update();
@@ -740,13 +793,14 @@ async function act(name, el) {
     case 'submit': {
       const v = $('#txt')?.value.trim();
       if (!v) { toast('Schreib erst etwas.'); $('#txt')?.focus(); return; }
+      if (timeLeft() <= 0) { toast('Die Zeit ist um – dein letzter Stand wird genommen.'); return; }
       vibrate(25);
-      send({ t: 'submit', text: v });
+      send({ t: 'submit', text: v, expect: expect() });
       sfx.send();
       el && (el.disabled = true);
       break;
     }
-    case 'next': send({ t: 'next' }); break;
+    case 'next': send({ t: 'next', expect: { ...expect(), revealIndex: S.phase === 'reveal' ? S.revealIndex : undefined } }); break;
     case 'photo-ok': {
       if (photoChoice === null) return;
       vibrate(25); sfx.send();
