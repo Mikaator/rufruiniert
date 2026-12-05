@@ -11,6 +11,14 @@ const AVATARS = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐢', '🐼', '🦖',
 // Sekunden pro Phase
 // Standardzeiten in Sekunden. 0 heißt: kein Zeitlimit (beim Aufdecken: Host tippt weiter).
 export const DEFAULT_TIMES = { answer: 80, twist: 80, vote: 40, photo: 60, reveal: 10 };
+// Wie viel man schreiben darf
+export const TEXT_LENGTHS = {
+  kurz: { name: 'Kurz', answer: 100, twist: 1 },
+  normal: { name: 'Normal', answer: 200, twist: 1.5 },
+  lang: { name: 'Lang', answer: 400, twist: 2.5 },
+};
+export const MAX_SWAPS = 3; // Frage wechseln pro Runde
+
 export const TIME_OPTIONS = {
   answer: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
   twist: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
@@ -47,7 +55,7 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES } };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal' };
     this.kicked = new Set();
     this.resetMatch();
   }
@@ -168,6 +176,7 @@ export class Game {
     if (this.phase !== 'lobby') return;
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
+    if (TEXT_LENGTHS[patch.textLength]) this.settings.textLength = patch.textLength;
     if (patch.times && typeof patch.times === 'object') {
       for (const [k, v] of Object.entries(patch.times)) {
         if (TIME_OPTIONS[k] && TIME_OPTIONS[k].includes(v)) this.settings.times[k] = v;
@@ -272,6 +281,28 @@ export class Game {
 
   // Gehört eine Nachricht noch zur aktuellen Phase? Verhindert, dass eine
   // zu spät abgeschickte Antwort in der nächsten Phase landet.
+  answerMax() { return TEXT_LENGTHS[this.settings.textLength].answer; }
+  twistMax(platform) {
+    return Math.round(PLATFORMS[platform].twistMax * TEXT_LENGTHS[this.settings.textLength].twist);
+  }
+
+  // Frage wechseln: neue, noch ungenutzte Frage aus den gewählten Kategorien
+  swapQuestion(id, expect) {
+    if (!this.isCurrent(expect) || this.phase !== 'answer') return;
+    const item = this.items.find((x) => x.victimId === id);
+    if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
+    if ((item.swaps || 0) >= MAX_SWAPS) throw new Error('Du hast die Frage schon oft genug gewechselt.');
+    const taken = new Set(this.items.map((x) => x.prompt));
+    const next = this.questionPool(1).find((x) => !taken.has(x.q) && !this.usedPrompts.has(x.q))
+      || this.questionPool(1).find((x) => !taken.has(x.q));
+    if (!next) throw new Error('Gerade gibt es keine andere Frage.');
+    item.prompt = next.q;
+    item.category = next.cat;
+    item.draft = '';
+    item.swaps = (item.swaps || 0) + 1;
+    this.usedPrompts.add(next.q);
+  }
+
   isCurrent(expect) {
     if (!expect) return true;
     if (expect.phase !== this.phase || expect.round !== this.round) return false;
@@ -283,14 +314,14 @@ export class Game {
     if (this.phase === 'answer') {
       const item = this.items.find((x) => x.victimId === id);
       if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
-      const t = clean(text, 140);
+      const t = clean(text, this.answerMax());
       if (!t) throw new Error('Schreib erst etwas.');
       item.answer = t;
       if (this.items.every((x) => x.answer)) this.toTwist();
     } else if (this.phase === 'twist') {
       const item = this.items.find((x) => x.twisterId === id);
       if (!item || item.twist) return;
-      const max = PLATFORMS[item.platform].twistMax;
+      const max = this.twistMax(item.platform);
       const t = item.platform === 'social' ? toHashtag(text).slice(0, max) : clean(text, max);
       if (!t || t === '#') throw new Error('Schreib erst etwas.');
       item.twist = t;
@@ -307,12 +338,12 @@ export class Game {
       if (item.platform === FINAL_PLATFORM) {
         if (Number.isInteger(photo) && photo >= 0 && photo < item.photoOptions.length) item.photoDraft = photo;
       } else if (!item.answer) {
-        item.draft = clean(text, 140);
+        item.draft = clean(text, this.answerMax());
       }
     } else if (this.phase === 'twist') {
       const item = this.items.find((x) => x.twisterId === id);
       if (!item || item.twist) return;
-      const max = PLATFORMS[item.platform].twistMax;
+      const max = this.twistMax(item.platform);
       const t = item.platform === 'social' ? toHashtag(text).slice(0, max) : clean(text, max);
       item.twistDraft = t === '#' ? '' : t;
     }
@@ -523,6 +554,7 @@ export class Game {
       settings: this.settings,
       minPlayers: MIN_PLAYERS,
       timeOptions: this.phase === 'lobby' ? TIME_OPTIONS : undefined,
+      textLengths: this.phase === 'lobby' ? Object.entries(TEXT_LENGTHS).map(([id, v]) => ({ id, name: v.name, answer: v.answer })) : undefined,
       categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
       players: this.players.map((p) => ({
@@ -543,7 +575,7 @@ export class Game {
       if (it) {
         view.task = it.platform === FINAL_PLATFORM
           ? { type: 'photo', options: it.photoOptions, picked: it.photo, done: !!it.photo }
-          : { type: 'answer', prompt: it.prompt, category: CATEGORIES.find((c) => c.id === it.category) || null, answer: it.answer, done: !!it.answer, max: 140 };
+          : { type: 'answer', prompt: it.prompt, category: CATEGORIES.find((c) => c.id === it.category) || null, answer: it.answer, done: !!it.answer, max: this.answerMax(), swapsLeft: MAX_SWAPS - (it.swaps || 0) };
       }
     }
     if (this.phase === 'twist' && me) {
@@ -553,7 +585,7 @@ export class Game {
         view.task = {
           type: 'twist', answer: it.answer, photo: it.photo, twist: it.twist, done: !!it.twist,
           victim: { name: victim.name, color: victim.color, avatar: victim.avatar },
-          stars: it.stars,
+          stars: it.stars, max: this.twistMax(it.platform),
         };
       }
     }

@@ -412,6 +412,10 @@ const screens = {
           </div>`;
         }).join('')}
       </section>
+      <section class="lens">
+        <h2>Textlänge</h2>
+        <div class="seg" role="group" aria-label="Textlänge">${S.textLengths.map((l) => `<button class="${S.settings.textLength === l.id ? 'on' : ''}" data-len="${l.id}" ${host ? '' : 'disabled'} aria-pressed="${S.settings.textLength === l.id}"><b>${l.name}</b><span>${l.answer} Zeichen</span></button>`).join('')}</div>
+      </section>
       ${host ? `<section class="settings">
         <label class="toggle"><span class="txt"><b>Familienfreundlich</b><span>Nur harmlose Fragen</span></span>
           <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
@@ -457,7 +461,8 @@ const screens = {
     return `${topbar()}<div class="body">
       <div class="prompt-card"><span class="kicker">${t.category ? `${t.category.emoji} ${esc(t.category.name)}` : `${S.platform.icon} ${esc(S.platform.name)}`}</span>
         <h1>${esc(t.prompt)}</h1>
-        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage.</p></div>
+        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage.</p>
+        ${t.swapsLeft > 0 ? `<button class="swap" data-act="swap">🔄 Andere Frage <span>(noch ${t.swapsLeft})</span></button>` : ''}</div>
       <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
         <span class="count" id="cnt">0/${t.max}</span></div>
       <div class="actions"><button class="btn" data-act="submit">Antwort abschicken</button></div>
@@ -477,8 +482,8 @@ const screens = {
         <h1>${t.photo ? `${esc(t.victim.name)} hat dieses Foto gewählt.` : `Das hat ${esc(t.victim.name)} geschrieben. Die Frage kennst du nicht.`}</h1></div>
       <div id="preview">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
       <div class="field"><label for="txt">${esc(pf.twistLabel)}</label>
-        <input class="input" id="txt" maxlength="${pf.twistMax}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
-        <span class="count" id="cnt">0/${pf.twistMax}</span></div>
+        <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
+        <span class="count" id="cnt">0/${t.max}</span></div>
       <div class="actions"><button class="btn pink" data-act="submit">Verdrehen</button></div>
     </div>`;
   },
@@ -587,10 +592,10 @@ const screens = {
 // ---------- Rendern ----------
 function keyFor() {
   const parts = [S.phase, S.round, S.you.role, S.you.isHost];
-  if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done);
+  if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done, S.task?.prompt);
   if (S.phase === 'reveal') parts.push(S.revealIndex, S.posts[S.revealIndex]?.censored);
   if (S.phase === 'vote') parts.push(S.myVote, S.posts.map((p) => p.censored).join());
-  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join(), JSON.stringify(S.settings.times));
+  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join(), JSON.stringify(S.settings.times), S.settings.textLength);
   return parts.join('|');
 }
 
@@ -720,6 +725,10 @@ function bind() {
     });
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  $$('[data-len]').forEach((b) => b.addEventListener('click', () => {
+    vibrate(8);
+    send({ t: 'settings', patch: { textLength: b.dataset.len } });
+  }));
   $$('[data-time]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.time;
     const opts = S.timeOptions[k];
@@ -819,6 +828,7 @@ async function act(name, el) {
     }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
+    case 'swap': vibrate(10); send({ t: 'swap', expect: expect() }); break;
     case 'close':
       // Zweimal tippen, damit niemand aus Versehen alle rauswirft
       if (!el.classList.contains('armed')) {
@@ -897,10 +907,13 @@ async function playReveal() {
   const raw = $('#raw', el);
   if (raw) {
     const text = p.answer || '';
-    const step = Math.max(18, Math.min(45, 1500 / Math.max(1, text.length)));
-    for (let i = 1; i <= text.length; i++) {
+    // Lange Antworten tippen schneller (mehrere Zeichen pro Schritt), max. ca. 2,2 Sek.
+    const steps = Math.min(text.length, 90);
+    const per = Math.ceil(text.length / Math.max(1, steps));
+    const step = Math.max(16, Math.min(45, 2200 / Math.max(1, steps)));
+    for (let i = per; i < text.length + per; i += per) {
       raw.innerHTML = esc(text.slice(0, i)) + '<span class="caret"></span>';
-      if (i % 2) sfx.key();
+      if ((i / per) % 2) sfx.key();
       await wait(step); if (!alive()) return;
     }
     raw.innerHTML = esc(text);

@@ -151,6 +151,7 @@ export class Room {
           case 'settings': g.updateSettings(id, msg.patch || {}); break;
           case 'start': g.start(id); break;
           case 'submit': g.submit(id, msg.text, msg.expect); break;
+          case 'swap': g.swapQuestion(id, msg.expect); break;
           case 'photo': g.pickPhoto(id, msg.index); break;
           case 'vote': g.vote(id, msg.itemId); break;
           case 'next': g.next(id, msg.expect); break;

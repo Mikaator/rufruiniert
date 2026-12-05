@@ -239,4 +239,27 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.phase, 'twist');
   console.log('✓ Zeiten einstellbar, ohne Limit bleibt die Phase offen, Host kann weiter');
 }
+// Frage wechseln + Textlänge
+{
+  const { g } = makeGame(19);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { textLength: 'lang' });
+  g.start('a');
+  const ex = { phase: 'answer', round: 1 };
+  const it = g.items.find((x) => x.victimId === 'a');
+  const first = it.prompt;
+  g.swapQuestion('a', ex);
+  assert.notEqual(it.prompt, first);
+  assert.ok(!g.items.some((x) => x !== it && x.prompt === it.prompt));
+  g.swapQuestion('a', ex); g.swapQuestion('a', ex);
+  assert.throws(() => g.swapQuestion('a', ex));
+  assert.equal(g.viewFor('a').task.swapsLeft, 0);
+  const long = 'x'.repeat(390);
+  g.submit('a', long, ex);
+  assert.equal(it.answer.length, 390);
+  g.submit('b', 'y', ex); g.submit('c', 'z', ex);
+  const tw = g.viewFor('a').task;
+  assert.equal(tw.max, Math.round(g.twistMax(g.platform)));
+  console.log('✓ Frage wechseln (max. 3), lange Antworten erlaubt');
+}
 console.log('Alles grün.');
