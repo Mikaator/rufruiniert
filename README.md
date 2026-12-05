@@ -7,7 +7,8 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **Lobby:** Der Host erstellt einen Raum. Die anderen scannen den QR-Code mit der Handykamera oder geben den vierstelligen Code ein. Ab dem neunten Gast geht es ins Publikum.
 - **Drei Runden auf zufälligen Plattformen:** Piepser (Hashtag), Eilmeldung24 (Schlagzeile), Spendierhosen (Spendenprojekt), Hingegangen (Ort), KarriereKontakt (Profil) und GuckTube (Videotitel).
 - **Finale auf Knipsgram:** Jeder wählt aus fünf echten Zufallsfotos (picsum.photos) oder lädt ein eigenes aus der Galerie hoch. Jemand anderes schreibt die Bildunterschrift in seinem Namen. Alle Punkte zählen doppelt.
-- **Fragen:** Standardmäßig spicy und unangenehm ehrlich; der Familienmodus nimmt nur harmlose Fragen.
+- **Fragen-Kategorien:** Der Host wählt in der Lobby aus Peinlich, Liebe & Dating, Geheimnisse, Party & Nacht, Unbequem ehrlich, Über die Runde, Geld & Gier, Alltag sowie Schule & Job. Der Familienmodus sperrt die spicy Kategorien.
+- **Inszenierung:** Intro vor jeder Runde; beim Aufdecken kommt eine Push-Benachrichtigung, die Antwort tippt sich ein, fliegt in den Beitrag, der Zusammenhang knallt rein und Reaktionen steigen auf.
 - **Punkte:** 100 pro Stimme für den Verdreher, 20 Mitleidspunkte pro Stimme fürs Opfer und 150 Bonus für den Best Burn. Das Publikum zählt gemeinsam als eine Stimme.
 - **Nur echte Leute, kein Bot.** Zu dritt darf man auch für den Beitrag mit der eigenen Antwort stimmen, nur nie für die eigene Verdrehung.
 - **Extras:** synthetisierte Soundeffekte (abschaltbar), Bildschirm bleibt während des Spiels an, Tier per Tipp wechseln, Host kann Leute aus der Lobby entfernen, als App zum Homescreen hinzufügbar.

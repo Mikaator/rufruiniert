@@ -171,4 +171,21 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.items.find((x) => x.victimId === 'a').photo.url, '/img/TEST/x');
   console.log('✓ Finale: 5 Zufallsfotos + eigener Upload');
 }
+// Kategorien
+{
+  const { QUESTIONS } = await import('../src/content.js');
+  const { g } = makeGame(14);
+  ['a', 'b', 'c', 'd', 'e'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { categories: ['liebe', 'quatsch'] });
+  assert.deepEqual(g.settings.categories, ['liebe']);
+  g.start('a');
+  assert.ok(g.items.every((x) => x.category === 'liebe' && QUESTIONS.liebe.includes(x.prompt)));
+  assert.equal(new Set(g.items.map((x) => x.prompt)).size, 5);
+  const { g: f } = makeGame(15);
+  ['a', 'b', 'c'].forEach((id) => f.join(id, id));
+  f.updateSettings('a', { family: true, categories: ['peinlich'] });
+  f.start('a');
+  assert.ok(f.items.every((x) => ['geld', 'alltag', 'schule'].includes(x.category)));
+  console.log('✓ Kategorien: Auswahl greift, Familienmodus sperrt spicy');
+}
 console.log('Alles grün.');

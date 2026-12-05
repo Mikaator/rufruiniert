@@ -1,5 +1,5 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
-import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, PROMPTS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
+import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEGORIES, QUESTIONS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
@@ -39,7 +39,7 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES] };
     this.kicked = new Set();
     this.resetMatch();
   }
@@ -159,6 +159,10 @@ export class Game {
     if (this.phase !== 'lobby') return;
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
+    if (Array.isArray(patch.categories)) {
+      const valid = patch.categories.filter((c) => CATEGORIES.some((x) => x.id === c));
+      if (valid.length) this.settings.categories = [...new Set(valid)];
+    }
   }
 
   kick(id, targetId) {
@@ -196,13 +200,7 @@ export class Game {
     const order = shuffle(this.players, this.rand);
     let pool = [];
     if (platform !== FINAL_PLATFORM) {
-      // Ohne Familienmodus kommen die spicy Fragen zuerst dran
-      const all = PROMPTS[platform].filter((p) => !(this.settings.family && p.spicy));
-      const fresh = all.filter((p) => !this.usedPrompts.has(p.q));
-      const base = fresh.length >= order.length ? fresh : all;
-      const spicy = shuffle(base.filter((p) => p.spicy), this.rand);
-      const mild = shuffle(base.filter((p) => !p.spicy), this.rand);
-      pool = [...spicy, ...mild].map((p) => p.q);
+      pool = this.questionPool(order.length);
     }
 
     this.items = order.map((victim, i) => {
@@ -225,7 +223,8 @@ export class Game {
           return { url: randomPhotoUrl(seed) };
         });
       } else {
-        item.prompt = pool[i % pool.length];
+        item.prompt = pool[i % pool.length].q;
+        item.category = pool[i % pool.length].cat;
         this.usedPrompts.add(item.prompt);
       }
       return item;
@@ -235,6 +234,26 @@ export class Game {
     this.revealIndex = -1;
     this.phase = 'answer';
     this.setTimer('answer', platform === FINAL_PLATFORM ? TIMES.photo : TIMES.answer);
+  }
+
+  // Fragen aus den gewählten Kategorien, jede Frage nur einmal pro Partie
+  activeCategories() {
+    const allowed = CATEGORIES.filter((c) => !(this.settings.family && c.spicy)).map((c) => c.id);
+    const picked = this.settings.categories.filter((c) => allowed.includes(c));
+    return picked.length ? picked : allowed;
+  }
+
+  questionPool(need) {
+    const cats = this.activeCategories();
+    const all = cats.flatMap((cat) => QUESTIONS[cat].map((q) => ({ q, cat })));
+    const fresh = all.filter((x) => !this.usedPrompts.has(x.q));
+    // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen
+    const byCat = cats.map((cat) => shuffle((fresh.length >= need ? fresh : all).filter((x) => x.cat === cat), this.rand));
+    const out = [];
+    for (let i = 0; out.length < (fresh.length >= need ? fresh : all).length; i++) {
+      for (const list of shuffle(byCat, this.rand)) if (list[i]) out.push(list[i]);
+    }
+    return out;
   }
 
   submit(id, text) {
@@ -448,6 +467,7 @@ export class Game {
       hostName: this.player(this.hostId)?.name || null,
       settings: this.settings,
       minPlayers: MIN_PLAYERS,
+      categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score,
@@ -467,7 +487,7 @@ export class Game {
       if (it) {
         view.task = it.platform === FINAL_PLATFORM
           ? { type: 'photo', options: it.photoOptions, picked: it.photo, done: !!it.photo }
-          : { type: 'answer', prompt: it.prompt, answer: it.answer, done: !!it.answer, max: 140 };
+          : { type: 'answer', prompt: it.prompt, category: CATEGORIES.find((c) => c.id === it.category) || null, answer: it.answer, done: !!it.answer, max: 140 };
       }
     }
     if (this.phase === 'twist' && me) {

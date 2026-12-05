@@ -76,6 +76,7 @@ function leave(clearUrl = true) {
   session = null;
   S = null;
   screenKey = '';
+  document.body.classList.remove('stage-dark');
   store.del('rr-session', sessionStorage);
   if (ws) { ws.onclose = null; try { ws.close(); } catch { /* egal */ } }
   ws = null;
@@ -146,6 +147,10 @@ const sfx = {
   tick() { tone(1000, 0.05, { type: 'square', vol: 0.05 }); },
   stamp() { noise(0.12, 0.3); tone(180, 0.15, { type: 'triangle', vol: 0.22, slide: 0.6 }); },
   phase() { tone(392, 0.12, { type: 'triangle', vol: 0.1 }); tone(587, 0.16, { type: 'triangle', vol: 0.1, delay: 0.1 }); },
+  notif() { tone(1320, 0.1, { vol: 0.09 }); tone(1760, 0.16, { vol: 0.08, delay: 0.09 }); },
+  whoosh() { noise(0.4, 0.12); tone(300, 0.35, { type: 'sine', vol: 0.06, slide: 3 }); },
+  pop() { tone(500 + Math.random() * 500, 0.06, { type: 'sine', vol: 0.05, slide: 1.8 }); },
+  intro() { tone(196, 0.18, { type: 'square', vol: 0.06 }); tone(392, 0.3, { type: 'triangle', vol: 0.12, delay: 0.12 }); tone(784, 0.4, { type: 'triangle', vol: 0.08, delay: 0.24 }); },
   fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.38, { type: 'triangle', vol: 0.14, delay: 0.9 + i * 0.14 })); },
 };
 document.addEventListener('pointerdown', () => audio(), { once: true });
@@ -161,9 +166,9 @@ async function keepAwake() {
   } catch { /* nicht unterstützt */ }
 }
 
-function photoHTML(photo) {
+function photoHTML(photo, cls = '') {
   if (!photo) return '';
-  return `<div class="photo"><img src="${esc(photo.url)}" alt="" decoding="async"></div>`;
+  return `<div class="photo ${cls}"><img src="${esc(photo.url)}" alt="" decoding="async"></div>`;
 }
 
 // Foto aus der Galerie verkleinern, damit der Upload schnell geht
@@ -197,7 +202,8 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
   const cls = `post pf-${p.platform}${mini ? ' mini' : ''}${!p.twist && placeholder ? ' placeholder' : ''}`;
   const brand = (icon, name) => `<div class="brand"><span>${icon}</span>${name}</div>`;
   const author = (sub) => `<div class="author">${av(v)}<div><b>${esc(v.name)}</b><span>${esc(sub)}</span></div></div>`;
-  const answer = `<p class="txt">${esc(p.answer)}</p>`;
+  const answer = `<p class="txt ans">${esc(p.answer)}</p>`;
+  const likes = (n, icon = '♥') => `<span class="likes" data-n="${n}" data-icon="${icon}">${icon} ${fmt(n)}</span>`;
 
   if (p.censored) {
     return `<article class="post pf-${p.platform}${mini ? ' mini' : ''}"><div class="censored">Vom Host zensiert</div></article>`;
@@ -207,8 +213,8 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
     case 'social':
       return `<article class="${cls}">${brand('🐤', 'Piepser')}<div class="pad">
         ${author(handle(v.name))}
-        <p class="txt">${esc(p.answer)} ${tw}</p>
-        <div class="meta"><span>♥ ${fmt(200 + h % 9000)}</span><span>↻ ${fmt(20 + h % 900)}</span><span>vor ${1 + h % 50} Min.</span></div>
+        <p class="txt"><span class="ans">${esc(p.answer)}</span> ${tw}</p>
+        <div class="meta">${likes(200 + h % 9000)}<span>↻ ${fmt(20 + h % 900)}</span><span>vor ${1 + h % 50} Min.</span></div>
       </div></article>`;
     case 'news':
       return `<article class="${cls}">${brand('📰', 'Eilmeldung24')}<div class="pad">
@@ -240,15 +246,15 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
     case 'video':
       return `<article class="${cls}">${brand('▶️', 'GuckTube')}<div class="player"><span class="len">${1 + h % 12}:${String(h % 60).padStart(2, '0')}</span></div><div class="pad">
         <h3 class="vtitle">${tw}</h3>
-        <div class="meta"><span>${fmt(1000 + h % 90000)} Aufrufe</span></div>
+        <div class="meta">${likes(1000 + h % 90000, '👁')}</div>
         <div class="cm">${av(v)}<div><b>${esc(v.name)}</b>${answer}</div></div>
       </div></article>`;
     case 'photo':
       return `<article class="${cls}">${brand('📸', 'Knipsgram')}<div class="pad">
         ${author(handle(v.name))}
-        ${photoHTML(p.photo)}
+        ${photoHTML(p.photo, 'ans')}
         <p class="txt caption"><b>${esc(v.name)}</b>${tw}</p>
-        <div class="meta"><span>♥ ${fmt(300 + h % 9000)}</span><span>💬 ${10 + h % 400}</span></div>
+        <div class="meta">${likes(300 + h % 9000)}<span>💬 ${10 + h % 400}</span></div>
       </div></article>`;
     default:
       return '';
@@ -367,6 +373,16 @@ const screens = {
       </section>
       <ul class="plist" id="plist"></ul>
       ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Tier zu wechseln.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
+      <section class="cats">
+        <h2>Fragen</h2>
+        <p class="small">${host ? 'Wähl aus, worum es gehen soll.' : 'Diese Kategorien sind dabei.'}</p>
+        <div class="catgrid">${S.categories.map((c) => {
+          const on = S.settings.categories.includes(c.id);
+          const locked = S.settings.family && c.spicy;
+          return `<button class="cat ${on && !locked ? 'on' : ''} ${locked ? 'locked' : ''}" data-cat="${c.id}" aria-pressed="${on && !locked}" ${host && !locked ? '' : 'disabled'}>
+            <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : ''}</button>`;
+        }).join('')}</div>
+      </section>
       ${host ? `<section class="settings">
         <label class="toggle"><span class="txt"><b>Familienfreundlich</b><span>Nur harmlose Fragen</span></span>
           <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
@@ -409,9 +425,9 @@ const screens = {
       </div>`;
     }
     return `${topbar()}<div class="body">
-      <div class="prompt-card"><span class="kicker">${S.platform.icon} ${esc(S.platform.victimTask)}</span>
+      <div class="prompt-card"><span class="kicker">${t.category ? `${t.category.emoji} ${esc(t.category.name)}` : `${S.platform.icon} ${esc(S.platform.name)}`}</span>
         <h1>${esc(t.prompt)}</h1>
-        <p class="secret">Die anderen sehen später nur deine Antwort, nicht die Frage.</p></div>
+        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage.</p></div>
       <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
         <span class="count" id="cnt">0/${t.max}</span></div>
       <div class="actions"><button class="btn" data-act="submit">Antwort abschicken</button></div>
@@ -443,12 +459,17 @@ const screens = {
     return `${topbar()}<div class="body reveal-wrap">
       <div class="dots">${Array.from({ length: S.total }, (_, i) => `<i class="${i <= S.revealIndex ? 'on' : ''}"></i>`).join('')}</div>
       <div class="reveal" id="reveal">
-        <div class="stage-a">
-          <div class="who">${av(p.victim)}${esc(p.victim.name)} ${p.platform === 'photo' ? 'hat ein Foto gepostet' : 'hat geantwortet'}</div>
-          ${p.platform === 'photo' ? photoHTML(p.photo) : `<p class="raw" id="raw"></p>`}
+        <div class="notif" style="--pc:${PF_COLOR[p.platform]}">
+          <span class="ni">${S.platform.icon}</span>
+          <div><b>${esc(S.platform.name)}</b><span>${esc(p.victim.name)} hat etwas Neues gepostet</span></div>
+          <small>jetzt</small>
         </div>
-        <div class="loading"><span>Zusammenhang wird geladen …</span><i></i></div>
+        <div class="stage-a">
+          <div class="who">${av(p.victim)}${esc(p.victim.name)} ${p.platform === 'photo' ? 'hat dieses Foto gewählt' : 'hat ehrlich geantwortet'}</div>
+          ${p.platform === 'photo' ? photoHTML(p.photo, 'raw-photo') : `<p class="raw" id="raw"></p>`}
+        </div>
         <div class="stage-b">${postHTML(p)}</div>
+        <div class="reactions" aria-hidden="true"></div>
       </div>
       ${host ? `<div class="actions"><div class="host-bar">
         ${p.censored ? '' : `<button class="btn ghost" data-act="censor" data-id="${esc(p.id)}">Zensieren</button>`}
@@ -538,7 +559,7 @@ function keyFor() {
   if (S.phase === 'answer' || S.phase === 'twist') parts.push(S.task?.type, S.task?.done);
   if (S.phase === 'reveal') parts.push(S.revealIndex, S.posts[S.revealIndex]?.censored);
   if (S.phase === 'vote') parts.push(S.myVote, S.posts.map((p) => p.censored).join());
-  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers);
+  if (S.phase === 'lobby') parts.push(S.settings.family, S.settings.longTimers, S.settings.categories.join());
   return parts.join('|');
 }
 
@@ -641,6 +662,14 @@ function bind() {
     });
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
+  $$('[data-cat]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.cat;
+    const cur = S.settings.categories.filter((c) => !(S.settings.family && S.categories.find((x) => x.id === c)?.spicy));
+    const next = cur.includes(id) ? cur.filter((c) => c !== id) : [...cur, id];
+    if (!next.length) { toast('Mindestens eine Kategorie muss dabei sein.'); return; }
+    vibrate(10);
+    send({ t: 'settings', patch: { categories: next } });
+  }));
   const plist = $('#plist');
   if (plist) {
     plist.addEventListener('click', (e) => {
@@ -730,6 +759,8 @@ async function act(name, el) {
 
 // Effekte nach dem Neuaufbau
 function after() {
+  if (S.phase !== 'reveal') document.body.classList.remove('stage-dark');
+  roundIntro();
   if (S.phase === 'lobby') drawQR();
   if (S.phase === 'reveal') playReveal();
   if (S.phase === 'results') requestAnimationFrame(() => requestAnimationFrame(() => $('#board')?.classList.add('go')));
@@ -756,44 +787,143 @@ function drawQR() {
   }
 }
 
-// Der große Moment: Antwort tippt sich ein, Kontext lädt, Beitrag knallt rein
-function playReveal() {
+// Der große Moment: Push-Benachrichtigung, Antwort tippt sich ein,
+// fliegt in den Beitrag, der Zusammenhang knallt rein, Reaktionen steigen auf.
+const PF_COLOR = { social: '#2F9BFF', news: '#E3262F', crowd: '#12B76A', checkin: '#FF5A36', job: '#0A4FA8', video: '#FF2D2D', photo: '#FF3D7F' };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function playReveal() {
   const el = $('#reveal');
   const p = S.posts[S.revealIndex];
   const key = `${S.round}-${S.revealIndex}`;
   const seen = lastRevealKey === key;
   lastRevealKey = key;
-  if (reduceMotion || seen || p.censored) { el.classList.add('s-post'); return; }
+  document.body.classList.add('stage-dark');
+  if (reduceMotion || seen || p.censored) { el.classList.add('s-post', 's-slam', 'done'); return; }
+  const alive = () => el.isConnected;
 
-  const raw = $('#raw');
-  const text = p.answer || '';
-  let t = 0;
-  const typeMs = Math.min(1600, 28 * text.length);
+  // 1) Benachrichtigung
+  el.classList.add('s-notif');
+  sfx.notif(); vibrate(15);
+  await wait(650); if (!alive()) return;
+
+  // 2) Antwort tippt sich ein
+  el.classList.add('s-type');
+  const raw = $('#raw', el);
   if (raw) {
-    raw.innerHTML = '<span class="caret"></span>';
-    const step = Math.max(12, typeMs / Math.max(1, text.length));
-    let i = 0;
-    const iv = setInterval(() => {
-      if (!document.body.contains(raw)) return clearInterval(iv);
-      i++;
+    const text = p.answer || '';
+    const step = Math.max(18, Math.min(45, 1500 / Math.max(1, text.length)));
+    for (let i = 1; i <= text.length; i++) {
       raw.innerHTML = esc(text.slice(0, i)) + '<span class="caret"></span>';
       if (i % 2) sfx.key();
-      if (i >= text.length) clearInterval(iv);
-    }, step);
-    t = typeMs + 900;
+      await wait(step); if (!alive()) return;
+    }
+    raw.innerHTML = esc(text);
+    await wait(750);
   } else {
-    t = 1400;
+    await wait(1300);
   }
-  setTimeout(() => { if (el.isConnected) { el.classList.add('s-load'); sfx.load(); } }, t);
-  setTimeout(() => {
-    if (!el.isConnected) return;
-    el.classList.remove('s-load');
-    el.classList.add('s-post');
-    const f = $('#flash');
-    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
-    vibrate([40, 30, 60]);
-    sfx.slam();
-  }, t + 1000);
+  if (!alive()) return;
+
+  // 3) Antwort fliegt in den Beitrag (FLIP), Rahmen baut sich auf
+  const from = raw || $('.raw-photo', el);
+  const to = $('.stage-b .ans', el);
+  el.classList.remove('s-notif');
+  el.classList.add('s-post');
+  sfx.whoosh();
+  const post = $('.stage-b .post', el);
+  post.animate([
+    { clipPath: 'inset(48% 0 48% 0 round 18px)', opacity: 0.2 },
+    { clipPath: 'inset(0 0 0 0 round 18px)', opacity: 1 },
+  ], { duration: 520, easing: 'cubic-bezier(.3,.9,.25,1)' });
+  if (from && to) {
+    const a = from.getBoundingClientRect();
+    const b = to.getBoundingClientRect();
+    const sc = Math.max(0.3, Math.min(3, a.width / Math.max(1, b.width)));
+    to.style.transformOrigin = 'top left';
+    to.animate([
+      { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${sc})`, color: '#F5F5FF' },
+      { transform: 'none' },
+    ], { duration: 620, easing: 'cubic-bezier(.3,.9,.25,1)' });
+  }
+  await wait(700); if (!alive()) return;
+
+  // 4) Der Zusammenhang knallt rein
+  el.classList.add('s-slam');
+  const f = $('#flash');
+  f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  vibrate([40, 30, 70]);
+  sfx.slam();
+  await wait(550); if (!alive()) return;
+
+  // 5) Reaktionen und Like-Zähler
+  burstReactions($('.reactions', el));
+  $$('.stage-b .likes', el).forEach((l) => countUp(l));
+  el.classList.add('done');
+}
+
+function burstReactions(box) {
+  if (!box) return;
+  const set = ['😱', '😂', '💀', '🔥', '🙈', '😬', '👀', '🤡', '😭'];
+  for (let i = 0; i < 12; i++) {
+    setTimeout(() => {
+      if (!box.isConnected) return;
+      const r = document.createElement('span');
+      r.textContent = set[Math.floor(Math.random() * set.length)];
+      r.style.left = `${8 + Math.random() * 84}%`;
+      box.appendChild(r);
+      const drift = (Math.random() - 0.5) * 80;
+      r.animate([
+        { transform: 'translate(0, 0) scale(.4)', opacity: 0 },
+        { transform: `translate(${drift * 0.3}px, -60px) scale(1.15)`, opacity: 1, offset: 0.2 },
+        { transform: `translate(${drift}px, -${240 + Math.random() * 120}px) scale(.9) rotate(${drift / 3}deg)`, opacity: 0 },
+      ], { duration: 1600 + Math.random() * 900, easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => r.remove();
+      if (i % 3 === 0) sfx.pop();
+    }, i * 90);
+  }
+}
+
+function countUp(el) {
+  const n = +el.dataset.n, icon = el.dataset.icon;
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 1100);
+    el.textContent = `${icon} ${fmt(Math.round(n * (1 - Math.pow(1 - k, 3))))}`;
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Intro vor jeder Runde
+const PF_INTRO = {
+  social: 'Ihr schreibt einen Post. Jemand anderes hängt den Hashtag dran.',
+  news: 'Ihr schreibt einen Kommentar. Jemand anderes erfindet die Schlagzeile.',
+  crowd: 'Ihr unterstützt etwas. Jemand anderes erfindet das Spendenprojekt.',
+  checkin: 'Ihr schreibt eine Bewertung. Jemand anderes bestimmt den Ort.',
+  job: 'Ihr nennt eine Fähigkeit. Jemand anderes bestimmt, wessen Profil das ist.',
+  video: 'Ihr schreibt einen Kommentar. Jemand anderes betitelt das Video.',
+  photo: 'Ihr wählt ein Foto. Jemand anderes schreibt eure Bildunterschrift. Alles zählt doppelt.',
+};
+let introRound = 0;
+function roundIntro() {
+  if (S.phase !== 'answer' || introRound === S.round) return;
+  introRound = S.round;
+  if (reduceMotion) return;
+  const pf = S.platform;
+  const o = document.createElement('div');
+  o.className = 'intro';
+  o.style.setProperty('--pc', PF_COLOR[pf.id]);
+  o.innerHTML = `<div class="intro-in">
+    <span class="intro-round">${S.round === S.totalRounds ? 'Finale' : `Runde ${S.round} von ${S.totalRounds}`}</span>
+    <span class="intro-icon">${pf.icon}</span>
+    <span class="intro-name" style="--len:${pf.name.length}">${esc(pf.name)}</span>
+    <p>${PF_INTRO[pf.id] || ''}</p>
+  </div>`;
+  document.body.appendChild(o);
+  sfx.intro(); vibrate(20);
+  const close = () => { o.classList.add('out'); setTimeout(() => o.remove(), 450); };
+  o.addEventListener('click', close);
+  setTimeout(close, 2600);
 }
 
 function confetti() {
