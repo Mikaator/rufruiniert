@@ -629,7 +629,7 @@ function live() {
         list.dataset.n = humans.length;
         list.dataset.sig = sig;
         const empties = Math.max(0, S.minPlayers - humans.length);
-        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'} ${p.id === S.you.id || S.you.isHost ? 'tappable' : ''}" data-pid="${esc(p.id)}">${av(p)}<span class="nm">${esc(p.name)}</span>${p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
+        list.innerHTML = humans.map((p) => `<li class="pchip ${p.connected ? '' : 'off'} ${p.id === S.you.id || S.you.isHost ? 'tappable' : ''}" data-pid="${esc(p.id)}">${av(p)}<span class="nm">${esc(p.name)}</span>${!p.connected ? '<span class="badge">kurz weg</span>' : p.id === S.hostId ? '<span class="badge">Host</span>' : p.id === S.you.id ? '<span class="badge">Du</span>' : ''}</li>`).join('')
           + Array.from({ length: empties }, () => '<li class="pchip empty">frei</li>').join('');
       }
     }

@@ -18,6 +18,8 @@ export const TEXT_LENGTHS = {
   lang: { name: 'Lang', answer: 400, twist: 2.5 },
 };
 export const MAX_SWAPS = 3; // Frage wechseln pro Runde
+// So lange darf jemand weg sein (Handy gesperrt, App gewechselt), ohne Platz oder Host-Rolle zu verlieren
+export const RECONNECT_GRACE_MS = 90 * 1000;
 
 export const TIME_OPTIONS = {
   answer: [0, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300],
@@ -120,7 +122,9 @@ export class Game {
     const existing = this.player(id);
     if (existing) {
       existing.connected = true;
-      if (!this.hostId || !this.player(this.hostId)?.connected) this.hostId = id;
+      existing.awaySince = null;
+      // Wer den Raum erstellt hat, bekommt die Host-Rolle zurück
+      if (!this.hostId || id === this.creatorId) this.hostId = id;
       return { role: 'player' };
     }
     if (this.audience.has(id)) return { role: 'audience' };
@@ -150,21 +154,32 @@ export class Game {
       avatar: pick(AVATARS.filter((a) => !usedAvatars.has(a)), this.rand) || '🙂',
       score: 0, connected: true,
     });
-    if (!this.hostId || !this.player(this.hostId)?.connected) this.hostId = id;
+    if (!this.creatorId) this.creatorId = id;
+    if (!this.hostId || id === this.creatorId) this.hostId = id;
     return { role: 'player' };
   }
 
+  // Verbindung weg: erst mal nur als „kurz weg“ markieren.
+  // Platz und Host-Rolle bleiben für RECONNECT_GRACE_MS erhalten.
   leave(id) {
     if (this.audience.has(id)) { this.audience.delete(id); return; }
     const p = this.player(id);
     if (!p) return;
-    if (this.phase === 'lobby') this.players = this.players.filter((x) => x.id !== id);
-    else p.connected = false;
-    if (this.hostId === id) {
-      const next = this.humans().find((x) => x.connected && x.id !== id);
-      this.hostId = next ? next.id : (this.phase === 'lobby' ? null : id);
-    }
+    p.connected = false;
+    const since = this.now();
+    p.awaySince = since;
     if (this.phase === 'vote') this.checkVotesDone();
+    this.schedule(RECONNECT_GRACE_MS, () => {
+      const q = this.player(id);
+      if (!q || q.connected || q.awaySince !== since) return; // ist zurück
+      if (this.phase === 'lobby') this.players = this.players.filter((x) => x.id !== id);
+      if (this.hostId === id) {
+        const next = this.humans().find((x) => x.connected && x.id !== id);
+        if (next) this.hostId = next.id;
+        else if (this.phase === 'lobby') this.hostId = null;
+      }
+      this.onChange();
+    });
   }
 
   requireHost(id) {
@@ -208,7 +223,7 @@ export class Game {
   start(id) {
     this.requireHost(id);
     if (this.phase !== 'lobby') return;
-    this.players = this.players.filter((p) => p.connected);
+    // Wer nur kurz weg ist (Handy gesperrt), spielt trotzdem mit
     const n = this.humans().length;
     if (n < MIN_PLAYERS) throw new Error(`Ihr braucht mindestens ${MIN_PLAYERS} Spieler.`);
     this.resetMatch();
@@ -499,7 +514,6 @@ export class Game {
   playAgain(id) {
     this.requireHost(id);
     if (this.phase !== 'end') return;
-    this.players = this.players.filter((p) => p.connected);
     this.resetMatch();
   }
 

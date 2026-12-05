@@ -262,4 +262,31 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(tw.max, Math.round(g.twistMax(g.platform)));
   console.log('✓ Frage wechseln (max. 3), lange Antworten erlaubt');
 }
+// Kurz weg: Host-Rolle und Platz bleiben
+{
+  const { g, advance } = makeGame(20);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.leave('a');
+  assert.equal(g.hostId, 'a');
+  assert.equal(g.players.length, 3);
+  advance(30 * 1000);
+  g.join('a', 'a');
+  assert.equal(g.hostId, 'a');
+  advance(120 * 1000);
+  assert.equal(g.hostId, 'a');
+  assert.equal(g.players.length, 3);
+  // Wirklich weg: nach der Schonfrist wechselt der Host, in der Lobby fliegt man raus
+  g.leave('a');
+  advance(91 * 1000);
+  assert.equal(g.hostId, 'b');
+  assert.equal(g.players.length, 2);
+  // Ersteller kommt zurück und ist wieder Host
+  g.join('a', 'a');
+  assert.equal(g.hostId, 'a');
+  // Im Spiel: kurz weg zählt trotzdem als Spieler
+  g.leave('c');
+  g.start('a');
+  assert.equal(g.players.length, 3);
+  console.log('✓ Kurz weg: Host und Platz bleiben 90 Sek., Ersteller bekommt Host zurück');
+}
 console.log('Alles grün.');
