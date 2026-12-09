@@ -236,6 +236,10 @@ export class Room {
           case 'draft': g.draft(id, msg.text, msg.photo, msg.expect); this.persist(); return; // kein Broadcast nötig
           case 'avatar': g.changeAvatar(id); break;
           case 'profile': g.updateProfile(id, msg.patch || {}); break;
+          case 'joinnext': g.joinNext(id); break;
+          case 'declinenext': g.declineNext(id); break;
+          case 'addq': g.addQuestion(id, msg.text); break;
+          case 'delq': g.removeQuestion(id, msg.qid); break;
           case 'close':
             g.requireHost(id);
             this.closeRoom();

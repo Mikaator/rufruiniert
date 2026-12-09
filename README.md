@@ -5,7 +5,7 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 ## Ablauf
 
 - **Lobby:** Der Host erstellt einen Raum. Die anderen scannen den QR-Code mit der Handykamera oder geben den vierstelligen Code ein. Ab dem neunten Gast geht es ins Publikum.
-- **Drei Runden auf zufälligen Plattformen:** Piepser (Hashtag), Eilmeldung24 (Schlagzeile), Spendierhosen (Spendenprojekt), Hingegangen (Ort), KarriereKontakt (Profil) und GuckTube (Videotitel).
+- **Runden auf zufälligen Plattformen:** Piepser (Hashtag), Eilmeldung24 (Schlagzeile), Spendierhosen (Spendenprojekt), Hingegangen (Ort), KarriereKontakt (Profil), GuckTube (Videotitel), Ramschmarkt (Kleinanzeige), Herzklopfen (Dating-Profil), Kochlöffel (Rezept) und Hausflur-Chat (Nachricht davor) – jede mit eigenem Design und eigener Aufdeck-Animation.
 - **Finale auf Knipsgram:** Jeder wählt aus fünf echten Zufallsfotos (picsum.photos) oder lädt ein eigenes aus der Galerie hoch. Jemand anderes schreibt die Bildunterschrift in seinem Namen. Alle Punkte zählen doppelt.
 - **Fragen-Kategorien:** Der Host wählt in der Lobby aus Peinlich, Liebe & Dating, Geheimnisse, Party & Nacht, Unbequem ehrlich, Über die Runde, Geld & Gier, Alltag sowie Schule & Job. Der Familienmodus sperrt die spicy Kategorien.
 - **Inszenierung:** Intro vor jeder Runde; beim Aufdecken kommt eine Push-Benachrichtigung, die Antwort tippt sich ein, fliegt in den Beitrag, der Zusammenhang knallt rein und Reaktionen steigen auf.
@@ -21,6 +21,8 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **Live-Reaktionen** beim Aufdecken, gezählt pro Beitrag.
 - **Highlights:** Am Ende werden die Best Burns als Bilder (1080 × 1350) erstellt – zum Teilen oder Speichern.
 - **Spieldauer:** Kurz (2 Runden), Normal (4) oder Lang (6).
+- **Noch ein Spiel:** Der Host startet eine neue Lobby, alle anderen entscheiden per Button, ob sie wieder mitspielen.
+- **Eigene Fragen:** Schaltet der Host sie ein, kann jeder bis zu 5 Fragen einreichen. Sie kommen zuerst dran, niemand bekommt seine eigene.
 - **Fragen merken:** Gespielte Fragen kommen im selben Raum und über das Host-Handy auch in neuen Räumen nicht nochmal.
 
 ## Technik

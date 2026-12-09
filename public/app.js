@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '1.8'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '1.9'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -328,6 +328,46 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
         <p class="txt caption"><b>${esc(v.name)}</b>${tw}</p>
         <div class="meta">${likes(300 + h % 9000)}<span>💬 ${10 + h % 400}</span></div>
       </div></article>`;
+    case 'classifieds': {
+      const where = ['Hinterhof', 'Bahnhofsnähe', 'Kellerabteil', 'Garage 4', 'Dachboden'][h % 5];
+      return `<article class="${cls}">${brand('🏷️', 'Ramschmarkt')}
+        <div class="ad-img"><span class="ad-emo">📦</span><i class="ad-price">VB ${5 + (h % 95)} €</i><i class="ad-stamp">Reserviert</i></div>
+        <div class="pad">
+          <h3 class="ad-title">${tw}</h3>
+          <span class="ad-meta">📍 ${where} · vor ${1 + (h % 9)} Std.</span>
+          <div class="ad-desc"><h4>Beschreibung</h4>${answer}</div>
+          ${author(`Privatverkauf · ${(3 + (h % 20) / 10).toFixed(1).replace('.', ',')} ★`)}
+        </div></article>`;
+    }
+    case 'dating':
+      return `<article class="${cls}">${brand('💘', 'Herzklopfen')}
+        <div class="dt-photo" style="--c:${esc(v.color)}">
+          <span class="dt-av">${avInner(v)}</span>
+          <div class="dt-name">${esc(v.name)}, ${18 + (h % 17)}<span>📍 ${1 + (h % 9)} km entfernt</span></div>
+        </div>
+        <div class="pad">
+          <h3 class="dt-head">${tw}</h3>
+          <div class="dt-about"><h4>Über mich</h4>${answer}</div>
+          <div class="dt-actions"><span class="dt-no">✕</span><span class="dt-yes">♥</span></div>
+        </div></article>`;
+    case 'recipe':
+      return `<article class="${cls}">${brand('🍳', 'Kochlöffel')}
+        <div class="rc-img"><span class="rc-emo">🍲</span><i class="steam s1"></i><i class="steam s2"></i><i class="steam s3"></i></div>
+        <div class="pad">
+          <h3 class="rc-title">${tw}</h3>
+          <div class="rc-meta"><span>⏱ ${10 + (h % 80)} Min.</span><span>👩‍🍳 ${['simpel', 'normal', 'pfiffig'][h % 3]}</span><span class="rc-stars">${'★'.repeat(p.stars)}${'☆'.repeat(5 - p.stars)}</span></div>
+          <div class="rc-review">${author('hat es nachgekocht')}${answer}</div>
+        </div></article>`;
+    case 'chat': {
+      const neighbor = ['Frau Krause (2. OG)', 'Herr Yilmaz (EG links)', 'Hausverwaltung', 'Detlef (Dachgeschoss)', 'Familie Becker (1. OG)'][h % 5];
+      const hh = 19 + (h % 4), mm = String(h % 50).padStart(2, '0');
+      return `<article class="${cls}">${brand('💬', 'Hausflur-Chat')}
+        <div class="ch-head">Nachbarn Lindenweg ${3 + (h % 40)} · ${12 + (h % 30)} Mitglieder</div>
+        <div class="ch-body">
+          <div class="msg in"><b>${neighbor}</b><span class="tw-wrap">${tw}</span><time>${hh}:${mm}</time></div>
+          <div class="msg out"><b>${esc(v.name)}</b><span class="txt ans">${esc(p.answer)}</span><time>${hh}:${String((h % 50) + 2).padStart(2, '0')} ✓✓</time></div>
+        </div></article>`;
+    }
     default:
       return '';
   }
@@ -432,6 +472,23 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
 
 // ---------- Screens ----------
 const screens = {
+  // Nach „Noch ein Spiel“: selbst entscheiden, ob man wieder mitmacht
+  invited() {
+    const inLobby = S.phase === 'lobby';
+    return `${topbar({ timer: false })}<div class="body">
+      <div class="wait">
+        <div class="big">🎉</div>
+        <h1>${inLobby ? `${esc(S.hostName || 'Der Host')} startet ein neues Spiel` : 'Das neue Spiel läuft schon'}</h1>
+        <p class="lead">${inLobby ? 'Willst du wieder mitspielen? Dein Profil bleibt, die Punkte fangen bei null an.' : 'Du kannst noch zuschauen und beim Abstimmen mitmachen.'}</p>
+        ${inLobby ? '<ul class="plist" id="plist"></ul>' : ''}
+      </div>
+      <div class="actions">
+        <button class="btn" data-act="joinnext">${inLobby ? 'Mitspielen' : 'Zuschauen'}</button>
+        <button class="btn ghost" data-act="declinenext">Raum verlassen</button>
+      </div>
+    </div>`;
+  },
+
   lobby() {
     const humans = S.players;
     const link = `${location.origin}/?r=${S.code}`;
@@ -476,6 +533,15 @@ const screens = {
             <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : ''}</button>`;
         }).join('')}</div>
       </section>
+      <section class="cq" id="cq" ${S.settings.customQuestions ? '' : 'hidden'}>
+        <h2>Eigene Fragen</h2>
+        <p class="small" id="cqinfo"></p>
+        ${S.you.role === 'player' ? `<div class="cq-add">
+          <input class="input" id="cqtxt" maxlength="140" placeholder="Deine Frage an die Runde" enterkeyhint="send" autocomplete="off">
+          <button class="mini-btn" data-act="addq">Hinzufügen</button>
+        </div>
+        <ul class="cq-list" id="cqlist"></ul>` : ''}
+      </section>
       <section class="times">
         <h2>Zeiten</h2>
         ${TIME_ROWS.map(([k, label]) => {
@@ -506,6 +572,8 @@ const screens = {
           <input type="checkbox" class="switch" data-set="family" ${S.settings.family ? 'checked' : ''}></label>
         <label class="toggle"><span class="txt"><b>Längere Timer</b><span>Verdoppelt alle Zeiten, gut für Streams</span></span>
           <input type="checkbox" class="switch" data-set="longTimers" ${S.settings.longTimers ? 'checked' : ''}></label>
+        <label class="toggle"><span class="txt"><b>Eigene Fragen</b><span>Alle können Fragen für die Runde einreichen</span></span>
+          <input type="checkbox" class="switch" data-set="customQuestions" ${S.settings.customQuestions ? 'checked' : ''}></label>
       </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
       <details class="howto"><summary>So wird gespielt</summary><ol>
         <li><b>Ehrlich antworten.</b> Jeder bekommt eine Frage und antwortet.</li>
@@ -677,7 +745,7 @@ const screens = {
       </section>` : ''}
       ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${av(p, 'av sm')} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
       <div class="actions">
-        ${host ? '<button class="btn" data-act="again">Nochmal spielen</button><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">${esc(S.hostName || 'Der Host')} kann eine neue Partie starten.</p>
+        ${host ? '<button class="btn" data-act="again">Noch ein Spiel</button><p class="small" style="text-align:center">Die anderen bekommen einen Button und entscheiden selbst, ob sie mitspielen.</p><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">Startet ${esc(S.hostName || 'der Host')} ein neues Spiel, bekommst du hier einen Button zum Mitspielen.</p>
         <button class="btn ghost" data-act="leave">Raum verlassen</button>`}
       </div>
     </div>`;
@@ -704,7 +772,8 @@ function render() {
     if (prev && prev !== S.phase && !['reveal', 'end'].includes(S.phase)) sfx.phase();
     const keepScroll = S.phase === 'vote' && prev === 'vote';
     const y = scrollY;
-    app.innerHTML = `<div class="screen ${keepScroll ? '' : 'enter'}">${screens[S.phase]()}</div>`;
+    const screen = S.you.role === 'invited' ? screens.invited : screens[S.phase];
+    app.innerHTML = `<div class="screen ${keepScroll ? '' : 'enter'}">${screen()}</div>`;
     if (keepScroll) scrollTo(0, y); else scrollTo(0, 0);
     bind();
     after();
@@ -745,6 +814,24 @@ function syncPlayers() {
   if (added) sfx.join();
   list.dataset.ready = '1';
 }
+// Eigene Fragen: Liste und Hinweis ohne Neuaufbau aktualisieren
+function syncCustom() {
+  const box = $('#cq');
+  if (!box || !S.custom) return;
+  box.hidden = !S.settings.customQuestions;
+  const c = S.custom;
+  $('#cqinfo').textContent = `${c.total} ${c.total === 1 ? 'Frage' : 'Fragen'} aus der Runde im Topf. Sie kommen vor allen anderen dran, und niemand bekommt seine eigene.`
+    + (S.you.role === 'player' ? ` Du hast ${c.mine.length} von ${c.max}.` : '');
+  const list = $('#cqlist');
+  if (!list) return;
+  const sig = JSON.stringify(c.mine);
+  if (list.dataset.sig === sig) return;
+  list.dataset.sig = sig;
+  list.innerHTML = c.mine.map((q) => `<li class="${q.used ? 'used' : ''}"><span>${esc(q.q)}</span>${q.used ? '<small>schon gespielt</small>' : ''}<button data-delq="${esc(q.id)}" aria-label="Frage löschen">✕</button></li>`).join('');
+  const add = $('[data-act="addq"]');
+  if (add) add.disabled = c.mine.length >= c.max;
+}
+
 function syncSettings() {
   const st = S.settings;
   $$('[data-cat]').forEach((b) => {
@@ -774,6 +861,7 @@ function live() {
     const humans = S.players;
     syncPlayers();
     syncSettings();
+    syncCustom();
     const pc = $('#pcount'); if (pc) pc.textContent = `Spieler ${humans.length}/${S.maxPlayers}`;
     const ac = $('#audcount'); if (ac) ac.textContent = S.audienceCount ? `${S.audienceCount} im Publikum` : 'Ab dem neunten Gast geht es ins Publikum.';
     const sb = $('#startbtn');
@@ -905,6 +993,11 @@ function bind() {
   }
   $$('[data-vote]').forEach((b) => b.addEventListener('click', () => { vibrate(30); sfx.stamp(); send({ t: 'vote', itemId: b.dataset.vote }); }));
   $$('[data-hl]').forEach((b) => b.addEventListener('click', () => saveHighlight(S.highlights[+b.dataset.hl])));
+  $('#cqlist')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-delq]');
+    if (b) send({ t: 'delq', qid: b.dataset.delq });
+  });
+  $('#cqtxt')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); act('addq'); } });
   $$('[data-hl-round]').forEach((b) => b.addEventListener('click', () => {
     const h = (S.highlights || []).find((x) => String(x.round) === b.dataset.hlRound && (x.twist || '') === b.dataset.hlTwist);
     if (h) saveHighlight(h); else toast('Das Bild ist gleich fertig.');
@@ -1026,6 +1119,17 @@ async function act(name, el) {
     }
     case 'censor': send({ t: 'censor', itemId: el.dataset.id }); toast('Beitrag zensiert'); break;
     case 'again': send({ t: 'again' }); break;
+    case 'joinnext': vibrate(20); sfx.join(); send({ t: 'joinnext' }); break;
+    case 'declinenext': send({ t: 'declinenext' }); leave(); break;
+    case 'addq': {
+      const inp = $('#cqtxt');
+      const v = inp?.value.trim();
+      if (!v) { toast('Schreib zuerst eine Frage.'); inp?.focus(); return; }
+      send({ t: 'addq', text: v });
+      inp.value = '';
+      vibrate(10);
+      break;
+    }
     case 'hl-all':
       for (let i = 0; i < S.highlights.length; i++) { await saveHighlight(S.highlights[i]); await wait(400); }
       break;
@@ -1090,7 +1194,7 @@ function drawQR() {
 
 // Der große Moment: Push-Benachrichtigung, Antwort tippt sich ein,
 // fliegt in den Beitrag, der Zusammenhang knallt rein, Reaktionen steigen auf.
-const PF_COLOR = { social: '#2F9BFF', news: '#E3262F', crowd: '#12B76A', checkin: '#FF5A36', job: '#0A4FA8', video: '#FF2D2D', photo: '#FF3D7F' };
+const PF_COLOR = { social: '#2F9BFF', news: '#E3262F', crowd: '#12B76A', checkin: '#FF5A36', job: '#0A4FA8', video: '#FF2D2D', photo: '#FF3D7F', classifieds: '#F2A900', dating: '#FF4F8B', recipe: '#E8702A', chat: '#1FAF6E' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function playReveal() {
@@ -1309,7 +1413,7 @@ function syncProfile() {
 }
 
 // ---------- Highlight-Bilder (Canvas, 1080 × 1350) ----------
-const PF_ACCENT = { social: '#1A7CE8', news: '#B3141C', crowd: '#0D7A48', checkin: '#E0401C', job: '#0A4FA8', video: '#D81F1F', photo: '#E0266A' };
+const PF_ACCENT = { social: '#1A7CE8', news: '#B3141C', crowd: '#0D7A48', checkin: '#E0401C', job: '#0A4FA8', video: '#D81F1F', photo: '#E0266A', classifieds: '#9A6A00', dating: '#D61F65', recipe: '#B8501A', chat: '#0E7A4B' };
 function loadImg(src) {
   return new Promise((resolve) => {
     if (!src) return resolve(null);
@@ -1358,7 +1462,7 @@ async function renderHighlight(h) {
   ctx.lineWidth = 4; ctx.strokeStyle = '#17134D'; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.fillText(badge, W - 70 - bw + 24, 116);
   // Karte
-  const pf = { social: ['🐤', 'Piepser'], news: ['📰', 'Eilmeldung24'], crowd: ['💸', 'Spendierhosen'], checkin: ['📍', 'Hingegangen'], job: ['💼', 'KarriereKontakt'], video: ['▶️', 'GuckTube'], photo: ['📸', 'Knipsgram'] }[h.platform];
+  const pf = { social: ['🐤', 'Piepser'], news: ['📰', 'Eilmeldung24'], crowd: ['💸', 'Spendierhosen'], checkin: ['📍', 'Hingegangen'], job: ['💼', 'KarriereKontakt'], video: ['▶️', 'GuckTube'], photo: ['📸', 'Knipsgram'], classifieds: ['🏷️', 'Ramschmarkt'], dating: ['💘', 'Herzklopfen'], recipe: ['🍳', 'Kochlöffel'], chat: ['💬', 'Hausflur-Chat'] }[h.platform];
   const cx = 70, cy = 190, cw = W - 140, ch = 920;
   ctx.fillStyle = '#17134D'; rr(ctx, cx, cy + 14, cw, ch, 40); ctx.fill();
   ctx.save(); rr(ctx, cx, cy, cw, ch, 40); ctx.clip();
@@ -1400,7 +1504,7 @@ async function renderHighlight(h) {
     for (const l of wrapLines(ctx, h.answer, tw, 6)) { y += 64; ctx.fillText(l, pad, y); }
     y += 20; twistBlock(56, 2);
   } else {
-    const labels = { news: ['', 'Kommentar:'], crowd: ['Spendenprojekt', 'Unterstützer sagt:'], checkin: ['📍', 'Bewertung:'], job: ['Profil von', 'Besondere Fähigkeit:'], video: ['', 'Top-Kommentar:'] }[h.platform];
+    const labels = { news: ['', 'Kommentar:'], crowd: ['Spendenprojekt', 'Unterstützer sagt:'], checkin: ['📍', 'Bewertung:'], job: ['Profil von', 'Besondere Fähigkeit:'], video: ['', 'Top-Kommentar:'], classifieds: ['Zu verkaufen', 'Beschreibung:'], dating: ['Profil', 'Über mich:'], recipe: ['Rezept', 'Bewertung:'], chat: ['Nachricht im Chat', `Antwort von ${h.victim.name}:`] }[h.platform];
     if (labels[0]) { ctx.fillStyle = '#6a6790'; ctx.font = `700 28px ${F}`; y += 10; ctx.fillText(labels[0], pad, y); }
     twistBlock(62, 4);
     if (h.platform === 'checkin') { y += 60; ctx.fillStyle = '#FFB800'; ctx.font = `48px ${F}`; ctx.fillText('★'.repeat(h.stars) + '☆'.repeat(5 - h.stars), pad, y); }
@@ -1456,6 +1560,10 @@ const PF_INTRO = {
   checkin: 'Ihr schreibt eine Bewertung. Jemand anderes bestimmt den Ort.',
   job: 'Ihr nennt eine Fähigkeit. Jemand anderes bestimmt, wessen Profil das ist.',
   video: 'Ihr schreibt einen Kommentar. Jemand anderes betitelt das Video.',
+  classifieds: 'Ihr schreibt eine Beschreibung. Jemand anderes bestimmt, was verkauft wird.',
+  dating: 'Ihr schreibt euer „Über mich“. Jemand anderes bestimmt, wonach ihr sucht.',
+  recipe: 'Ihr schreibt eine Bewertung. Jemand anderes bestimmt das Rezept.',
+  chat: 'Ihr antwortet im Nachbarschafts-Chat. Jemand anderes schreibt die Nachricht davor.',
   photo: 'Ihr wählt ein Foto. Jemand anderes schreibt eure Bildunterschrift. Alles zählt doppelt.',
 };
 let introRound = 0;

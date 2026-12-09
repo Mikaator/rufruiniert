@@ -433,9 +433,61 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   // Nochmal spielen: Fragen der ersten Partie kommen nicht wieder
   const used = new Set(v.played);
   g.playAgain('a');
+  assert.equal(g.joinNext('b'), 'player'); assert.equal(g.joinNext('c'), 'player');
   g.start('a');
   assert.ok(g.items.every((x) => !used.has(x.prompt)));
   g.updateSettings('a', {});
   console.log('✓ Spieldauer, Fragen merken, Reaktionen, TV, Highlights');
+}
+// „Noch ein Spiel“: andere entscheiden selbst per Button
+{
+  const { g, until } = makeGame(26);
+  ['a', 'b', 'c', 'd'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { gameLength: 'kurz' });
+  g.start('a');
+  for (let r = 0; r < 2; r++) { until('reveal'); while (g.phase === 'reveal') g.next('a'); until('results'); g.next('a'); }
+  assert.equal(g.phase, 'end');
+  g.playAgain('a');
+  assert.equal(g.phase, 'lobby');
+  assert.deepEqual(g.players.map((p) => p.id), ['a']);
+  assert.equal(g.viewFor('b').you.role, 'invited');
+  assert.equal(g.join('b', 'b').role, 'invited'); // Neu verbinden heißt nicht automatisch mitspielen
+  const avatarB = g.invited.get('b').avatar;
+  assert.equal(g.joinNext('b'), 'player');
+  assert.equal(g.player('b').avatar, avatarB);
+  assert.equal(g.joinNext('c'), 'player');
+  g.declineNext('d');
+  assert.equal(g.viewFor('d').you.role, null);
+  g.start('a');
+  assert.equal(g.players.length, 3);
+  // Wer zu spät tippt, schaut zu
+  const { g: h } = makeGame(27);
+  ['a', 'b', 'c', 'd'].forEach((id) => h.join(id, id));
+  h.phase = 'end';
+  h.playAgain('a'); h.joinNext('b'); h.joinNext('c'); h.start('a');
+  assert.equal(h.joinNext('d'), 'audience');
+  console.log('✓ Noch ein Spiel: Mitspielen per Button, Profil bleibt, Nachzügler schauen zu');
+}
+// Eigene Fragen
+{
+  const { g } = makeGame(28);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  assert.throws(() => g.addQuestion('a', 'Wer hier schnarcht am lautesten?'), /ausgeschaltet/);
+  g.updateSettings('a', { customQuestions: true });
+  g.addQuestion('a', 'Wer hier schnarcht am lautesten?');
+  g.addQuestion('b', 'Was war dein schlimmster Urlaub mit uns?');
+  assert.throws(() => g.addQuestion('c', 'wer hier schnarcht am lautesten?'), /gibt es schon/);
+  assert.throws(() => g.addQuestion('c', 'Hm?'), /zu kurz/);
+  for (let i = 0; i < 5; i++) g.addQuestion('c', `Frage Nummer ${i} von c?`);
+  assert.throws(() => g.addQuestion('c', 'Noch eine Frage von c?'), /höchstens/);
+  assert.equal(g.viewFor('c').custom.mine.length, 5);
+  assert.equal(g.viewFor('a').custom.mine.length, 1);
+  g.removeQuestion('c', g.custom.find((x) => x.by === 'c').id);
+  assert.throws(() => g.removeQuestion('b', g.custom.find((x) => x.by === 'a').id), /nicht deine/);
+  g.start('a');
+  assert.ok(g.items.every((x) => x.category === 'eigene'));
+  assert.ok(g.items.every((x) => x.askedBy !== x.victimId), 'niemand bekommt die eigene Frage');
+  assert.equal(g.viewFor('a').task.category.id, 'eigene');
+  console.log('✓ Eigene Fragen: Schalter, Limits, nie die eigene Frage');
 }
 console.log('Alles grün.');

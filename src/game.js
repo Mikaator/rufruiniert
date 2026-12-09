@@ -13,6 +13,10 @@ export const GAME_LENGTHS = {
   lang: { name: 'Lang', regular: 5 },
 };
 export const REACTIONS = ['😂', '💀', '😱', '🔥', '🤡', '🙈'];
+// Eigene Fragen der Spieler
+export const CUSTOM_CATEGORY = { id: 'eigene', name: 'Frage aus der Runde', emoji: '✍️' };
+export const MAX_CUSTOM_PER_PLAYER = 5;
+export const MAX_CUSTOM_TOTAL = 60;
 export const isTvId = (id) => typeof id === 'string' && id.startsWith('tv-');
 
 export const COLORS = ['#FF3D7F', '#FFE14D', '#3DF5C8', '#FF9447', '#B98CFF', '#4DD2FF', '#A6FF4D', '#FF6B6B', '#F5F5FF', '#C9A27E', '#7C6CFF', '#2ED47A'];
@@ -67,7 +71,9 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal' };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal', customQuestions: false };
+    this.custom = [];               // eigene Fragen: { id, q, by }
+    this.invited = new Map();       // nach „Noch ein Spiel“: wer per Button wieder mitmachen kann
     this.kicked = new Set();
     this.usedPrompts = new Set();   // bleibt über mehrere Partien im Raum
     this.seenBefore = new Set();    // Fragen, die die Gruppe laut Host-Handy schon hatte
@@ -131,6 +137,8 @@ export class Game {
       items: this.items,
       usedPrompts: [...this.usedPrompts],
       seenBefore: [...this.seenBefore],
+      custom: this.custom,
+      invited: [...this.invited.values()],
       highlights: this.highlights,
       usedPhotos: [...this.usedPhotos],
       deadline: this.deadline,
@@ -155,6 +163,8 @@ export class Game {
     g.items = d.items || [];
     g.usedPrompts = new Set(d.usedPrompts || []);
     g.seenBefore = new Set(d.seenBefore || []);
+    g.custom = d.custom || [];
+    g.invited = new Map((d.invited || []).map((p) => [p.id, p]));
     g.highlights = d.highlights || [];
     g.usedPhotos = new Set(d.usedPhotos || []);
     g.deadline = d.deadline;
@@ -211,6 +221,7 @@ export class Game {
     }
     if (this.audience.has(id)) return { role: 'audience' };
     if (this.kicked.has(id)) throw new Error('Der Host hat dich aus diesem Raum entfernt.');
+    if (this.invited.has(id)) return { role: 'invited' };
 
     let name = clean(rawName, 16);
     if (!name) throw new Error('Gib dir zuerst einen Namen.');
@@ -277,6 +288,7 @@ export class Game {
     if (this.phase !== 'lobby') return;
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
+    if (typeof patch.customQuestions === 'boolean') this.settings.customQuestions = patch.customQuestions;
     if (TEXT_LENGTHS[patch.textLength]) this.settings.textLength = patch.textLength;
     if (GAME_LENGTHS[patch.gameLength]) this.settings.gameLength = patch.gameLength;
     if (Array.isArray(patch.seen)) patch.seen.slice(0, 1000).forEach((q) => typeof q === 'string' && this.seenBefore.add(q.slice(0, 200)));
@@ -380,8 +392,13 @@ export class Game {
           return { url: randomPhotoUrl(seed) };
         });
       } else {
-        item.prompt = pool[i % pool.length].q;
-        item.category = pool[i % pool.length].cat;
+        // nie die eigene Frage bekommen, keine Frage doppelt in einer Runde
+        const pickIdx = pool.findIndex((x) => !x.taken && x.by !== victim.id);
+        const chosen = pool[pickIdx >= 0 ? pickIdx : i % pool.length];
+        chosen.taken = true;
+        item.prompt = chosen.q;
+        item.category = chosen.cat;
+        item.askedBy = chosen.by || null;
         this.usedPrompts.add(item.prompt);
       }
       return item;
@@ -410,7 +427,32 @@ export class Game {
     for (let i = 0; out.length < (fresh.length >= need ? fresh : all).length; i++) {
       for (const list of shuffle(byCat, this.rand)) if (list[i]) out.push(list[i]);
     }
+    // Eigene Fragen der Runde kommen zuerst dran (jede nur einmal)
+    if (this.settings.customQuestions) {
+      const own = shuffle(this.custom.filter((c) => !this.usedPrompts.has(c.q)), this.rand)
+        .map((c) => ({ q: c.q, cat: CUSTOM_CATEGORY.id, by: c.by }));
+      return [...own, ...out];
+    }
     return out;
+  }
+
+  // ---------- Eigene Fragen ----------
+  addQuestion(id, text) {
+    if (!this.settings.customQuestions) throw new Error('Eigene Fragen sind gerade ausgeschaltet.');
+    if (!this.player(id)) throw new Error('Nur Mitspieler können Fragen stellen.');
+    const q = clean(text, 140);
+    if (q.length < 5) throw new Error('Die Frage ist zu kurz.');
+    if (this.custom.filter((c) => c.by === id).length >= MAX_CUSTOM_PER_PLAYER) throw new Error(`Du kannst höchstens ${MAX_CUSTOM_PER_PLAYER} Fragen stellen.`);
+    if (this.custom.length >= MAX_CUSTOM_TOTAL) throw new Error('Es gibt schon genug eigene Fragen.');
+    if (this.custom.some((c) => c.q.toLowerCase() === q.toLowerCase())) throw new Error('Die Frage gibt es schon.');
+    this.custom.push({ id: Math.floor(this.rand() * 1e12).toString(36), q, by: id });
+  }
+
+  removeQuestion(id, qid) {
+    const c = this.custom.find((x) => x.id === qid);
+    if (!c) return;
+    if (c.by !== id && id !== this.hostId) throw new Error('Das ist nicht deine Frage.');
+    this.custom = this.custom.filter((x) => x.id !== qid);
   }
 
   // Gehört eine Nachricht noch zur aktuellen Phase? Verhindert, dass eine
@@ -427,11 +469,12 @@ export class Game {
     if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
     if ((item.swaps || 0) >= MAX_SWAPS) throw new Error('Du hast die Frage schon oft genug gewechselt.');
     const taken = new Set(this.items.map((x) => x.prompt));
-    const next = this.questionPool(1).find((x) => !taken.has(x.q) && !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q))
-      || this.questionPool(1).find((x) => !taken.has(x.q));
+    const next = this.questionPool(1).find((x) => !taken.has(x.q) && x.by !== id && !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q))
+      || this.questionPool(1).find((x) => !taken.has(x.q) && x.by !== id);
     if (!next) throw new Error('Gerade gibt es keine andere Frage.');
     item.prompt = next.q;
     item.category = next.cat;
+    item.askedBy = next.by || null;
     item.draft = '';
     item.swaps = (item.swaps || 0) + 1;
     this.usedPrompts.add(next.q);
@@ -694,10 +737,32 @@ export class Game {
     }
   }
 
+  // „Noch ein Spiel“: der Host startet eine neue Lobby, alle anderen entscheiden
+  // per Button selbst, ob sie wieder mitspielen.
   playAgain(id) {
     this.requireHost(id);
     if (this.phase !== 'end') return;
+    for (const p of this.players) {
+      if (p.id !== id) this.invited.set(p.id, { ...p, score: 0, awaySince: null });
+    }
+    this.players = this.players.filter((p) => p.id === id);
     this.resetMatch();
+  }
+
+  joinNext(id) {
+    const p = this.invited.get(id);
+    if (!p) return null;
+    this.invited.delete(id);
+    if (this.phase !== 'lobby' || this.players.length >= MAX_PLAYERS) {
+      this.audience.set(id, { id, name: p.name });
+      return 'audience';
+    }
+    this.players.push({ ...p, connected: true, score: 0 });
+    return 'player';
+  }
+
+  declineNext(id) {
+    this.invited.delete(id);
   }
 
   // ---------- Sicht pro Person ----------
@@ -757,6 +822,11 @@ export class Game {
       gameLengths: this.phase === 'lobby' ? Object.entries(GAME_LENGTHS).map(([gid, v]) => ({ id: gid, name: v.name, rounds: v.regular + 1 })) : undefined,
       reactions: REACTIONS,
       seenCount: this.phase === 'lobby' ? new Set([...this.usedPrompts, ...this.seenBefore]).size : undefined,
+      custom: this.phase === 'lobby' ? {
+        total: this.custom.filter((c) => !this.usedPrompts.has(c.q)).length,
+        mine: this.custom.filter((c) => c.by === id).map((c) => ({ id: c.id, q: c.q, used: this.usedPrompts.has(c.q) })),
+        max: MAX_CUSTOM_PER_PLAYER,
+      } : undefined,
       textLengths: this.phase === 'lobby' ? Object.entries(TEXT_LENGTHS).map(([id, v]) => ({ id, name: v.name, answer: v.answer })) : undefined,
       categories: this.phase === 'lobby' ? CATEGORIES.map((c) => ({ ...c, count: QUESTIONS[c.id].length })) : undefined,
       maxPlayers: MAX_PLAYERS,
@@ -767,7 +837,7 @@ export class Game {
       audienceCount: this.audience.size,
       you: {
         id,
-        role: me ? 'player' : aud ? 'audience' : isTvId(id) ? 'tv' : null,
+        role: me ? 'player' : aud ? 'audience' : this.invited.has(id) ? 'invited' : isTvId(id) ? 'tv' : null,
         name: me?.name || aud?.name || null,
         isHost: id === this.hostId,
       },
@@ -778,7 +848,7 @@ export class Game {
       if (it) {
         view.task = it.platform === FINAL_PLATFORM
           ? { type: 'photo', options: it.photoOptions, picked: it.photo, done: !!it.photoConfirmed, uploaded: it.photoDraft?.url || null }
-          : { type: 'answer', prompt: it.prompt, category: CATEGORIES.find((c) => c.id === it.category) || null, answer: it.answer, done: !!it.answer, max: this.answerMax(), swapsLeft: MAX_SWAPS - (it.swaps || 0) };
+          : { type: 'answer', prompt: it.prompt, category: it.category === CUSTOM_CATEGORY.id ? CUSTOM_CATEGORY : (CATEGORIES.find((c) => c.id === it.category) || null), answer: it.answer, done: !!it.answer, max: this.answerMax(), swapsLeft: MAX_SWAPS - (it.swaps || 0) };
       }
     }
     if (this.phase === 'twist' && me) {

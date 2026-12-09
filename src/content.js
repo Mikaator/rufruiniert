@@ -38,6 +38,30 @@ export const PLATFORMS = {
     twistTask: 'Gib dem Video, unter dem das steht, einen Titel.',
     twistLabel: 'Videotitel', twistMax: 80, twistPlaceholder: 'Titel des Videos',
   },
+  classifieds: {
+    id: 'classifieds', name: 'Ramschmarkt', icon: '🏷️',
+    victimTask: 'Antworte ehrlich – das landet in einer Anzeige.',
+    twistTask: 'Was wird hier verkauft?',
+    twistLabel: 'Artikel', twistMax: 50, twistPlaceholder: 'Was wird verkauft?',
+  },
+  dating: {
+    id: 'dating', name: 'Herzklopfen', icon: '💘',
+    victimTask: 'Antworte ehrlich – das kommt in dein „Über mich“.',
+    twistTask: 'Wonach sucht diese Person? Schreib die Profil-Überschrift.',
+    twistLabel: 'Sucht', twistMax: 60, twistPlaceholder: 'Suche …',
+  },
+  recipe: {
+    id: 'recipe', name: 'Kochlöffel', icon: '🍳',
+    victimTask: 'Antworte ehrlich – als Bewertung unter einem Rezept.',
+    twistTask: 'Unter welchem Rezept steht diese Bewertung?',
+    twistLabel: 'Rezept', twistMax: 50, twistPlaceholder: 'Name des Gerichts',
+  },
+  chat: {
+    id: 'chat', name: 'Hausflur-Chat', icon: '💬',
+    victimTask: 'Antworte ehrlich – als Nachricht im Nachbarschafts-Chat.',
+    twistTask: 'Auf welche Nachricht im Nachbarschafts-Chat ist das die Antwort?',
+    twistLabel: 'Nachricht davor', twistMax: 90, twistPlaceholder: 'Nachricht eines Nachbarn',
+  },
   photo: {
     id: 'photo', name: 'Knipsgram', icon: '📸', final: true,
     victimTask: 'Such dir ein Profilfoto aus – oder lade ein eigenes hoch.',
@@ -46,7 +70,7 @@ export const PLATFORMS = {
   },
 };
 
-export const REGULAR_PLATFORMS = ['social', 'news', 'crowd', 'checkin', 'job', 'video'];
+export const REGULAR_PLATFORMS = ['social', 'news', 'crowd', 'checkin', 'job', 'video', 'classifieds', 'dating', 'recipe', 'chat'];
 export const FINAL_PLATFORM = 'photo';
 
 // Fragen-Kategorien. Der Host wählt in der Lobby, welche mitspielen.
@@ -252,6 +276,10 @@ export const FALLBACK = {
     checkin: ['Fünf Sterne. Würde jederzeit wiederkommen.', 'Etwas eng, aber sehr gemütlich.', 'Hat komisch gerochen, aber ich liebe es.', 'War kurz, aber intensiv.', 'Alle waren sehr nett zu mir.'],
     job: ['Ich kann stundenlang regungslos dasitzen.', 'Ich bin extrem gut darin, Dinge zu verstecken.', 'Ich höre alles, was im Nebenraum gesagt wird.', 'Ich kann sehr laut und sehr lange singen.', 'Ich esse schneller als alle anderen.'],
     video: ['Ich hab das bestimmt 40 Mal geguckt.', 'Mein Lieblingsvideo, ohne Witz.', 'Ich musste so heulen 😭', 'Schick ich gleich meiner Mutter.', 'Hab das direkt zu Hause nachgemacht.'],
+    classifieds: ['Kaum benutzt, riecht nur ein bisschen.', 'Ich trenne mich schweren Herzens.', 'Funktioniert, wenn man fest dran glaubt.', 'Nur an Selbstabholer, bitte keine Fragen.', 'War ein Geschenk, wollte ich nie.'],
+    dating: ['Ich bin spontan und liebe Abenteuer.', 'Ich schlafe gerne lange und viel.', 'Ich kann stundenlang über nichts reden.', 'Meine Mutter findet mich toll.', 'Ich bin eigentlich ganz normal.'],
+    recipe: ['Hat die ganze Familie probiert, einmal.', 'Schmeckt besser, als es aussieht.', 'Ich mach das jetzt jeden Sonntag.', 'Fünf Sterne, nie wieder.', 'Meine Katze war begeistert.'],
+    chat: ['Ja, das war ich. Sorry.', 'Ich kümmere mich drum, versprochen.', 'Haha, ihr kennt mich doch 😅', 'Kommt nicht wieder vor.', 'Wer hat euch das erzählt?'],
   },
   twists: {
     social: ['#Zahnarztbesuch', '#MeineSteuererklärung', '#ImFahrstuhlSteckengeblieben', '#BeimElternabend', '#MitDemHundDesNachbarn'],
@@ -260,6 +288,10 @@ export const FALLBACK = {
     checkin: ['Die Waschanlage an der A8', 'Der Mülleimer hinter dem Bahnhof', 'Mein Kinderzimmer bei Mama', 'Die Umkleide im Hallenbad', 'Das Wartezimmer beim Tierarzt'],
     job: ['Kaufhausdetektiv in Rente', 'Hochzeitsredner', 'Professioneller Schlafwandler', 'Der Hamster von Familie Müller', 'Dein neuer Zahnarzt'],
     video: ['Mann isst 60 rohe Zwiebeln am Stück', '10 Stunden Staubsaugergeräusche', 'Wie man einen Fisch richtig küsst', 'Ich zeige euch meinen Zehennagel (ASMR)', 'Synchronschwimmen geht komplett schief'],
+    classifieds: ['Gebrauchte Zahnbürste, fast neu', 'Omas drittes Gebiss', 'Mein Ex (selbst abholen)', 'Ein Eimer Sand vom Urlaub', 'Halbe Lasagne von gestern'],
+    dating: ['Suche jemanden, der meine Steuererklärung macht', 'Suche Mitbewohner für meinen Keller', 'Suche Ersatz für meine Mutter', 'Suche Komplizen, keine Fragen', 'Suche jemanden mit Auto, sonst egal'],
+    recipe: ['Rohe Zwiebeln mit Nutella', 'Omas Spezialsuppe (Zutaten geheim)', 'Toast aus der Mikrowelle', 'Fischstäbchen-Tiramisu', 'Angebranntes Leitungswasser'],
+    chat: ['Wer hat schon wieder in den Aufzug gemacht?', 'Hat jemand meine Unterhose vom Balkon gesehen?', 'Ab heute keine Partys mehr nach 20 Uhr!', 'Wer füttert eigentlich die Ratten im Keller?', 'Der Typ aus dem 3. Stock singt wieder nachts.'],
     photo: ['Endlich mit meiner großen Liebe vereint ❤️', 'So sehe ich jeden Morgen aus.', 'Meine Familie, wie sie wirklich ist.', 'Mein neues Bewerbungsfoto.', 'Ich bin jetzt offiziell verlobt!'],
   },
 };
