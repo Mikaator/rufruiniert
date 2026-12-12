@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.1'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.2'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -675,9 +675,13 @@ const screens = {
     const preview = { id: 'preview', platform: pf.id, victim: t.victim, answer: t.answer, photo: t.photo, stars: t.stars, twist: '' };
     return `${topbar()}<div class="body">
       <div class="prompt-card"><span class="kicker">😈 ${esc(pf.twistTask.replace('{victim}', t.victim.name))}</span>
-        <h1>${t.photo ? `${esc(t.victim.name)} hat dieses Foto gewählt.` : `Das hat ${esc(t.victim.name)} geschrieben. Die Frage kennst du nicht.`}</h1></div>
-      <div id="preview">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
+        <h1>${t.photo ? `${esc(t.victim.name)} hat dieses Foto gewählt.` : `Verdreh die Antwort von ${esc(t.victim.name)}.`}</h1></div>
+      ${t.photo ? '' : `<blockquote class="src-answer"><span class="sa-who">${av(t.victim)}${esc(t.victim.name)} hat geantwortet – die Frage kennst du nicht:</span><span class="sa-text" id="satext">„${esc(t.answer)}“</span></blockquote>`}
       <div class="field"><label for="txt">${esc(pf.twistLabel)}</label>
+        <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
+        <span class="count" id="cnt">0/${t.max}</span></div>
+      <p class="small">So sieht es nachher aus:</p>
+      <div id="preview" class="compact">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
         <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
         <span class="count" id="cnt">0/${t.max}</span></div>
       <div class="actions"><button class="btn pink" data-act="submit">Verdrehen</button></div>
@@ -928,6 +932,8 @@ function live() {
       const a = $('.ans', pv);
       if (a && S.task.answer && !a.classList.contains('photo') && a.textContent !== S.task.answer) {
         a.textContent = S.task.answer;
+        const sa = $('#satext');
+        if (sa) { sa.textContent = `„${S.task.answer}“`; sa.animate([{ color: 'var(--yellow)' }, { color: 'inherit' }], { duration: 900 }); }
         a.animate([{ background: 'var(--yellow)' }, { background: 'transparent' }], { duration: 900 });
       }
       const img = $('.photo img', pv);
