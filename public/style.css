@@ -795,3 +795,8 @@ body.tv .tv-lobby .qr { width: 220px; height: 220px; }
 .reveal.done .pf-forum .fa-badge { animation: badge-pop .5s cubic-bezier(.2,1.6,.4,1) both; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(2); } }
 .pfs .cat .cn { font-size: 14px; hyphens: manual; }
+
+/* 18+ */
+.cat .cs.adult { background: #17134D; color: #FF6B9A; border: 1.5px solid #FF6B9A; }
+.cat.adult.on { background: #2a0f2e; color: #fff; border-color: #FF3D7F; box-shadow: 0 3px 0 #FF3D7F; }
+.adult-toggle .switch:checked { background: var(--pink); }

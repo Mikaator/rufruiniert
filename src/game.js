@@ -1,6 +1,6 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
 import { VERSION } from './version.js';
-import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEGORIES, QUESTIONS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
+import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEGORIES, ADULT_CATEGORIES, QUESTIONS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
@@ -72,7 +72,7 @@ export class Game {
     this.audience = new Map();
     this.hostId = null;
     this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal', customQuestions: false,
-      platforms: [...REGULAR_PLATFORMS], photoFinal: true };
+      platforms: [...REGULAR_PLATFORMS], photoFinal: true, adult: false };
     this.custom = [];               // eigene Fragen: { id, q, by }
     this.invited = new Map();       // nach „Noch ein Spiel“: wer per Button wieder mitmachen kann
     this.kicked = new Set();
@@ -292,6 +292,12 @@ export class Game {
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
     if (typeof patch.customQuestions === 'boolean') this.settings.customQuestions = patch.customQuestions;
     if (typeof patch.photoFinal === 'boolean') this.settings.photoFinal = patch.photoFinal;
+    // 18+: beim Freischalten kommen die 18+-Kategorien direkt dazu, beim Sperren fliegen sie raus
+    if (typeof patch.adult === 'boolean' && patch.adult !== this.settings.adult) {
+      this.settings.adult = patch.adult;
+      const rest = this.settings.categories.filter((c) => !ADULT_CATEGORIES.includes(c));
+      this.settings.categories = patch.adult ? [...rest, ...ADULT_CATEGORIES] : (rest.length ? rest : [...DEFAULT_CATEGORIES]);
+    }
     if (Array.isArray(patch.platforms)) {
       const valid = [...new Set(patch.platforms.filter((x) => REGULAR_PLATFORMS.includes(x)))];
       if (valid.length) this.settings.platforms = valid;
@@ -388,7 +394,7 @@ export class Game {
     const order = shuffle(this.players, this.rand);
     let pool = [];
     if (platform !== FINAL_PLATFORM) {
-      pool = this.questionPool(order.length);
+      pool = this.questionPool(order.length, platform);
     }
 
     this.items = order.map((victim, i) => {
@@ -431,19 +437,29 @@ export class Game {
 
   // Fragen aus den gewählten Kategorien, jede Frage nur einmal pro Partie
   activeCategories() {
-    const allowed = CATEGORIES.filter((c) => !(this.settings.family && c.spicy)).map((c) => c.id);
+    const allowed = CATEGORIES
+      .filter((c) => !(this.settings.family && c.spicy) && !(c.adult && (!this.settings.adult || this.settings.family)))
+      .map((c) => c.id);
     const picked = this.settings.categories.filter((c) => allowed.includes(c));
     return picked.length ? picked : allowed;
   }
 
-  questionPool(need) {
+  // Fragen, deren Antwortform zur Plattform passt (z. B. Ratschläge fürs Forum,
+  // Fähigkeiten fürs Job-Profil). Reicht das nicht, wird schrittweise erweitert.
+  questionPool(need, platform) {
     const cats = this.activeCategories();
-    const all = cats.flatMap((cat) => QUESTIONS[cat].map((q) => ({ q, cat })));
-    const fresh = all.filter((x) => !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q));
-    // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen
-    const byCat = cats.map((cat) => shuffle((fresh.length >= need ? fresh : all).filter((x) => x.cat === cat), this.rand));
+    const all = cats.flatMap((cat) => (QUESTIONS[cat] || []).map((x) => ({ q: x.q, shape: x.shape, cat })));
+    const shapes = PLATFORMS[platform]?.shapes;
+    const fits = shapes ? all.filter((x) => shapes.includes(x.shape)) : all;
+    const isFresh = (x) => !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q);
+    let base = fits.filter(isFresh);
+    if (base.length < need) base = [...base, ...all.filter((x) => isFresh(x) && !base.includes(x))];
+    if (base.length < need) base = fits.length >= need ? fits : all;
+    // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen, passende Form zuerst
+    const fitFirst = (list) => (shapes ? [...list.filter((x) => shapes.includes(x.shape)), ...list.filter((x) => !shapes.includes(x.shape))] : list);
+    const byCat = cats.map((cat) => fitFirst(shuffle(base.filter((x) => x.cat === cat), this.rand)));
     const out = [];
-    for (let i = 0; out.length < (fresh.length >= need ? fresh : all).length; i++) {
+    for (let i = 0; out.length < base.length; i++) {
       for (const list of shuffle(byCat, this.rand)) if (list[i]) out.push(list[i]);
     }
     // Eigene Fragen der Runde kommen zuerst dran (jede nur einmal)
@@ -488,8 +504,9 @@ export class Game {
     if (!item || item.platform === FINAL_PLATFORM || item.answer) return;
     if ((item.swaps || 0) >= MAX_SWAPS) throw new Error('Du hast die Frage schon oft genug gewechselt.');
     const taken = new Set(this.items.map((x) => x.prompt));
-    const next = this.questionPool(1).find((x) => !taken.has(x.q) && x.by !== id && !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q))
-      || this.questionPool(1).find((x) => !taken.has(x.q) && x.by !== id);
+    const pool = this.questionPool(1, item.platform);
+    const next = pool.find((x) => !taken.has(x.q) && x.by !== id && !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q))
+      || pool.find((x) => !taken.has(x.q) && x.by !== id);
     if (!next) throw new Error('Gerade gibt es keine andere Frage.');
     item.prompt = next.q;
     item.category = next.cat;

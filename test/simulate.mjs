@@ -179,7 +179,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   g.updateSettings('a', { categories: ['liebe', 'quatsch'] });
   assert.deepEqual(g.settings.categories, ['liebe']);
   g.start('a');
-  assert.ok(g.items.every((x) => x.category === 'liebe' && QUESTIONS.liebe.includes(x.prompt)));
+  assert.ok(g.items.every((x) => x.category === 'liebe' && QUESTIONS.liebe.some((q) => q.q === x.prompt)));
   assert.equal(new Set(g.items.map((x) => x.prompt)).size, 5);
   const { g: f } = makeGame(15);
   ['a', 'b', 'c'].forEach((id) => f.join(id, id));
@@ -305,7 +305,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
 {
   const { g, advance } = makeGame(21);
   ['a', 'b', 'c', 'd'].forEach((id) => g.join(id, id));
-  g.updateSettings('a', { categories: ['geheim'] });
+  g.updateSettings('a', { categories: ['suenden'] });
   g.start('a');
   const ex = { phase: 'answer', round: 1 };
   ['a', 'b', 'c', 'd'].forEach((id) => g.submit(id, `Antwort ${id}`, ex));
@@ -324,7 +324,7 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g2.phase, 'twist');
   assert.equal(g2.hostId, 'a');
   assert.ok(g2.players.every((p) => !p.connected));
-  assert.deepEqual(g2.settings.categories, ['geheim']);
+  assert.deepEqual(g2.settings.categories, ['suenden']);
   assert.equal(g2.items.find((x) => x.victimId === 'a').answer, 'Antwort a');
   g2.join('a', 'a'); g2.join('b', 'b');
   assert.equal(g2.hostId, 'a');
@@ -516,5 +516,40 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   h.start('a');
   assert.deepEqual(h.platforms, ['quote', 'quote', 'quote', 'photo']);
   console.log('✓ Plattform-Auswahl, Finale ohne Foto zählt doppelt');
+}
+// Fragen passen zur Plattform (Antwortform)
+{
+  const { QUESTIONS, PLATFORMS, REGULAR_PLATFORMS } = await import('../src/content.js');
+  const shapeOf = new Map(Object.values(QUESTIONS).flat().map((x) => [x.q, x.shape]));
+  for (const pf of REGULAR_PLATFORMS) {
+    const { g } = makeGame(40 + pf.length);
+    for (let i = 0; i < 8; i++) g.join(`p${i}`, `p${i}`);
+    g.updateSettings('p0', { platforms: [pf], photoFinal: true });
+    g.start('p0');
+    assert.equal(g.platform, pf);
+    for (const it of g.items) assert.ok(PLATFORMS[pf].shapes.includes(shapeOf.get(it.prompt)), `${pf}: ${it.prompt}`);
+    // auch beim Wechseln der Frage
+    const it = g.items[0];
+    g.swapQuestion(it.victimId, { phase: 'answer', round: 1 });
+    assert.ok(PLATFORMS[pf].shapes.includes(shapeOf.get(it.prompt)), `${pf} nach Wechsel: ${it.prompt}`);
+  }
+  console.log('✓ Jede Plattform bekommt nur Fragen mit passender Antwortform');
+}
+// 18+ Kategorien
+{
+  const { g } = makeGame(50);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { categories: ['schlafzimmer'] });
+  assert.ok(!g.activeCategories().includes('schlafzimmer'), 'ohne Freischaltung gesperrt');
+  g.updateSettings('a', { adult: true });
+  assert.ok(['schlafzimmer', 'mitternacht', 'zweideutig'].every((c) => g.settings.categories.includes(c)));
+  g.updateSettings('a', { categories: ['zweideutig'] });
+  assert.deepEqual(g.activeCategories(), ['zweideutig']);
+  g.updateSettings('a', { family: true });
+  assert.ok(!g.activeCategories().includes('zweideutig'), 'Familienmodus sperrt 18+');
+  g.updateSettings('a', { family: false, adult: false });
+  assert.ok(!g.settings.categories.some((c) => ['schlafzimmer', 'mitternacht', 'zweideutig'].includes(c)));
+  assert.ok(g.settings.categories.length > 0);
+  console.log('✓ 18+: nur nach Freischaltung, Familienmodus sperrt sie');
 }
 console.log('Alles grün.');

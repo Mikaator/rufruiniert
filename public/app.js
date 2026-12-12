@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.0'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.1'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -568,9 +568,9 @@ const screens = {
         <p class="small">${host ? 'Wähl aus, worum es gehen soll.' : 'Diese Kategorien sind dabei.'}</p>
         <div class="catgrid">${S.categories.map((c) => {
           const on = S.settings.categories.includes(c.id);
-          const locked = S.settings.family && c.spicy;
-          return `<button class="cat ${on && !locked ? 'on' : ''} ${locked ? 'locked' : ''}" data-cat="${c.id}" aria-pressed="${on && !locked}" ${host && !locked ? '' : 'disabled'}>
-            <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : c.twisty ? '<span class="cs twisty">verdrehbar</span>' : ''}</button>`;
+          const locked = catLocked(c);
+          return `<button class="cat ${on && !locked ? 'on' : ''} ${locked ? 'locked' : ''} ${c.adult ? 'adult' : ''}" data-cat="${c.id}" aria-pressed="${on && !locked}" ${host && !locked ? '' : 'disabled'}>
+            <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.adult ? '<span class="cs adult">18+</span>' : c.spicy ? '<span class="cs">spicy</span>' : ''}</button>`;
         }).join('')}</div>
       </section>
       <section class="cq" id="cq" ${S.settings.customQuestions ? '' : 'hidden'}>
@@ -614,6 +614,8 @@ const screens = {
           <input type="checkbox" class="switch" data-set="longTimers" ${S.settings.longTimers ? 'checked' : ''}></label>
         <label class="toggle"><span class="txt"><b>Eigene Fragen</b><span>Alle können Fragen für die Runde einreichen</span></span>
           <input type="checkbox" class="switch" data-set="customQuestions" ${S.settings.customQuestions ? 'checked' : ''}></label>
+        <label class="toggle adult-toggle"><span class="txt"><b>18+ freischalten</b><span>Schlafzimmer, Nach Mitternacht und Zweideutig. Nur wenn alle in der Runde volljährig sind.</span></span>
+          <input type="checkbox" class="switch" data-set="adult" ${S.settings.adult ? 'checked' : ''}></label>
       </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
       <details class="howto"><summary>So wird gespielt</summary><ol>
         <li><b>Ehrlich antworten.</b> Jeder bekommt eine Frage und antwortet.</li>
@@ -872,6 +874,9 @@ function syncCustom() {
   if (add) add.disabled = c.mine.length >= c.max;
 }
 
+// Gesperrt: spicy im Familienmodus, 18+ ohne Freischaltung
+const catLocked = (c) => (S.settings.family && c.spicy) || (c.adult && (!S.settings.adult || S.settings.family));
+
 function syncSettings() {
   const st = S.settings;
   $$('[data-pf]').forEach((b) => { const on = st.platforms.includes(b.dataset.pf); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.disabled = !S.you.isHost; });
@@ -879,7 +884,7 @@ function syncSettings() {
   if (fin) { fin.classList.toggle('on', st.photoFinal); fin.setAttribute('aria-pressed', st.photoFinal); fin.disabled = !S.you.isHost; }
   $$('[data-cat]').forEach((b) => {
     const c = S.categories.find((x) => x.id === b.dataset.cat);
-    const locked = st.family && c.spicy;
+    const locked = catLocked(c);
     const on = st.categories.includes(c.id) && !locked;
     b.classList.toggle('on', on); b.classList.toggle('locked', locked);
     b.setAttribute('aria-pressed', on);
@@ -972,7 +977,18 @@ setInterval(tick, 250);
 
 function bind() {
   $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
-  $$('[data-set]').forEach((sw) => sw.addEventListener('change', () => send({ t: 'settings', patch: { [sw.dataset.set]: sw.checked } })));
+  $$('[data-set]').forEach((sw) => sw.addEventListener('change', () => {
+    // 18+ braucht ein zweites Tippen als Bestätigung
+    if (sw.dataset.set === 'adult' && sw.checked && !sw.dataset.armed) {
+      sw.checked = false;
+      sw.dataset.armed = '1';
+      toast('Sind alle hier 18 oder älter? Dann tipp nochmal.');
+      setTimeout(() => { delete sw.dataset.armed; }, 4000);
+      return;
+    }
+    delete sw.dataset.armed;
+    send({ t: 'settings', patch: { [sw.dataset.set]: sw.checked } });
+  }));
   $$('[data-photo]').forEach((b) => b.addEventListener('click', () => {
     vibrate(15);
     photoChoice = +b.dataset.photo;
@@ -1079,7 +1095,7 @@ function bind() {
   $('[data-pffinal]')?.addEventListener('click', () => { vibrate(10); send({ t: 'settings', patch: { photoFinal: !S.settings.photoFinal } }); });
   $$('[data-cat]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.cat;
-    const cur = S.settings.categories.filter((c) => !(S.settings.family && S.categories.find((x) => x.id === c)?.spicy));
+    const cur = S.settings.categories.filter((c) => !catLocked(S.categories.find((x) => x.id === c) || {}));
     const next = cur.includes(id) ? cur.filter((c) => c !== id) : [...cur, id];
     if (!next.length) { toast('Mindestens eine Kategorie muss dabei sein.'); return; }
     vibrate(10);
