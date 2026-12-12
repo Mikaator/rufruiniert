@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '1.9'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.0'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -368,6 +368,36 @@ function postHTML(p, { mini = false, placeholder = '' } = {}) {
           <div class="msg out"><b>${esc(v.name)}</b><span class="txt ans">${esc(p.answer)}</span><time>${hh}:${String((h % 50) + 2).padStart(2, '0')} ✓✓</time></div>
         </div></article>`;
     }
+    case 'forum':
+      return `<article class="${cls}">${brand('🤔', 'Weißwer?')}<div class="pad">
+        <div class="fq"><span class="fq-label">Frage von anonym${100 + (h % 900)}</span>
+          <h3 class="fq-q">${tw}</h3>
+          <span class="fq-meta">${3 + (h % 40)} Antworten · ${fmt(200 + (h % 9000))} Aufrufe</span></div>
+        <div class="fa"><span class="fa-badge">✓ Hilfreichste Antwort</span>
+          ${author(`Expertin · Level ${2 + (h % 9)}`)}${answer}
+          <div class="meta">${likes(20 + (h % 900), '👍')}</div></div>
+      </div></article>`;
+    case 'quote': {
+      const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+      return `<article class="${cls}">${brand('🌅', 'Weisheit des Tages')}
+        <div class="qt-poster"><i class="qt-sun"></i><i class="qt-hills"></i>
+          <blockquote class="qt-text">„<span class="ans">${esc(p.answer)}</span>“</blockquote>
+          <div class="qt-by">— ${tw}</div>
+          <span class="qt-date">${1 + (h % 28)}. ${months[h % 12]}</span>
+        </div>
+        <div class="pad">${author('hat das als Status geteilt')}<div class="meta">${likes(500 + (h % 9000))}<span>🔁 ${fmt(40 + (h % 2000))}</span></div></div>
+      </article>`;
+    }
+    case 'police':
+      return `<article class="${cls}">${brand('🚨', 'Polizeibericht')}
+        <div class="pl-bar"><i class="pl-red"></i><i class="pl-blue"></i></div>
+        <div class="pad pl-form">
+          <div class="pl-row"><span>Aktenzeichen</span><b>${10000 + (h % 89999)}/26</b></div>
+          <div class="pl-row"><span>Ort</span><b>${['Stadtpark', 'Baumarkt-Parkplatz', 'Freibad', 'Kleingartenanlage', 'Fußgängerzone'][h % 5]}</b></div>
+          <div class="pl-field"><h4>Vorfall</h4><h3 class="pl-case">${tw}</h3></div>
+          <div class="pl-field"><h4>Zeugenaussage von ${esc(v.name)}</h4><p class="txt ans pl-stmt">${esc(p.answer)}</p></div>
+          <span class="pl-stamp">Ermittlungen laufen</span>
+        </div></article>`;
     default:
       return '';
   }
@@ -523,6 +553,16 @@ const screens = {
       </section>
       <ul class="plist" id="plist"></ul>
       ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Profil anzupassen.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
+      <section class="cats pfs">
+        <h2>Plattformen</h2>
+        <p class="small">${host ? 'Wähl aus, auf welchen Seiten gespielt wird.' : 'Auf diesen Seiten wird gespielt.'}</p>
+        <div class="catgrid">${S.platformOptions.map((pf) => {
+          const on = S.settings.platforms.includes(pf.id);
+          return `<button class="cat ${on ? 'on' : ''}" data-pf="${pf.id}" aria-pressed="${on}" ${host ? '' : 'disabled'}><span class="ce">${pf.icon}</span><span class="cn">${esc(pf.name)}</span></button>`;
+        }).join('')}
+          <button class="cat final ${S.settings.photoFinal ? 'on' : ''}" data-pffinal aria-pressed="${S.settings.photoFinal}" ${host ? '' : 'disabled'}><span class="ce">📸</span><span class="cn">Foto-Finale</span></button>
+        </div>
+      </section>
       <section class="cats">
         <h2>Fragen</h2>
         <p class="small">${host ? 'Wähl aus, worum es gehen soll.' : 'Diese Kategorien sind dabei.'}</p>
@@ -530,7 +570,7 @@ const screens = {
           const on = S.settings.categories.includes(c.id);
           const locked = S.settings.family && c.spicy;
           return `<button class="cat ${on && !locked ? 'on' : ''} ${locked ? 'locked' : ''}" data-cat="${c.id}" aria-pressed="${on && !locked}" ${host && !locked ? '' : 'disabled'}>
-            <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : ''}</button>`;
+            <span class="ce">${c.emoji}</span><span class="cn">${esc(c.name)}</span>${c.spicy ? '<span class="cs">spicy</span>' : c.twisty ? '<span class="cs twisty">verdrehbar</span>' : ''}</button>`;
         }).join('')}</div>
       </section>
       <section class="cq" id="cq" ${S.settings.customQuestions ? '' : 'hidden'}>
@@ -615,7 +655,7 @@ const screens = {
     return `${topbar()}<div class="body">
       <div class="prompt-card"><span class="kicker">${t.category ? `${t.category.emoji} ${esc(t.category.name)}` : `${S.platform.icon} ${esc(S.platform.name)}`}</span>
         <h1>${esc(t.prompt)}</h1>
-        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage.</p>
+        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage – also wiederhol sie nicht.</p>
         ${t.swapsLeft > 0 ? `<button class="swap" data-act="swap">🔄 Andere Frage <span>(noch ${t.swapsLeft})</span></button>` : ''}</div>
       <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
         <span class="count" id="cnt">0/${t.max}</span></div>
@@ -834,6 +874,9 @@ function syncCustom() {
 
 function syncSettings() {
   const st = S.settings;
+  $$('[data-pf]').forEach((b) => { const on = st.platforms.includes(b.dataset.pf); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.disabled = !S.you.isHost; });
+  const fin = $('[data-pffinal]');
+  if (fin) { fin.classList.toggle('on', st.photoFinal); fin.setAttribute('aria-pressed', st.photoFinal); fin.disabled = !S.you.isHost; }
   $$('[data-cat]').forEach((b) => {
     const c = S.categories.find((x) => x.id === b.dataset.cat);
     const locked = st.family && c.spicy;
@@ -1025,6 +1068,15 @@ function bind() {
     vibrate(8);
     send({ t: 'settings', patch: { times: { [k]: opts[i] } } });
   }));
+  $$('[data-pf]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.pf;
+    const cur = S.settings.platforms;
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    if (!next.length) { toast('Mindestens eine Plattform muss dabei sein.'); return; }
+    vibrate(10);
+    send({ t: 'settings', patch: { platforms: next } });
+  }));
+  $('[data-pffinal]')?.addEventListener('click', () => { vibrate(10); send({ t: 'settings', patch: { photoFinal: !S.settings.photoFinal } }); });
   $$('[data-cat]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.cat;
     const cur = S.settings.categories.filter((c) => !(S.settings.family && S.categories.find((x) => x.id === c)?.spicy));
@@ -1194,7 +1246,7 @@ function drawQR() {
 
 // Der große Moment: Push-Benachrichtigung, Antwort tippt sich ein,
 // fliegt in den Beitrag, der Zusammenhang knallt rein, Reaktionen steigen auf.
-const PF_COLOR = { social: '#2F9BFF', news: '#E3262F', crowd: '#12B76A', checkin: '#FF5A36', job: '#0A4FA8', video: '#FF2D2D', photo: '#FF3D7F', classifieds: '#F2A900', dating: '#FF4F8B', recipe: '#E8702A', chat: '#1FAF6E' };
+const PF_COLOR = { social: '#2F9BFF', news: '#E3262F', crowd: '#12B76A', checkin: '#FF5A36', job: '#0A4FA8', video: '#FF2D2D', photo: '#FF3D7F', classifieds: '#F2A900', dating: '#FF4F8B', recipe: '#E8702A', chat: '#1FAF6E', forum: '#7C4DFF', quote: '#FF8C42', police: '#1D3A8A' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function playReveal() {
@@ -1413,7 +1465,7 @@ function syncProfile() {
 }
 
 // ---------- Highlight-Bilder (Canvas, 1080 × 1350) ----------
-const PF_ACCENT = { social: '#1A7CE8', news: '#B3141C', crowd: '#0D7A48', checkin: '#E0401C', job: '#0A4FA8', video: '#D81F1F', photo: '#E0266A', classifieds: '#9A6A00', dating: '#D61F65', recipe: '#B8501A', chat: '#0E7A4B' };
+const PF_ACCENT = { social: '#1A7CE8', news: '#B3141C', crowd: '#0D7A48', checkin: '#E0401C', job: '#0A4FA8', video: '#D81F1F', photo: '#E0266A', classifieds: '#9A6A00', dating: '#D61F65', recipe: '#B8501A', chat: '#0E7A4B', forum: '#5B2FD6', quote: '#C2571A', police: '#1D3A8A' };
 function loadImg(src) {
   return new Promise((resolve) => {
     if (!src) return resolve(null);
@@ -1462,7 +1514,7 @@ async function renderHighlight(h) {
   ctx.lineWidth = 4; ctx.strokeStyle = '#17134D'; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.fillText(badge, W - 70 - bw + 24, 116);
   // Karte
-  const pf = { social: ['🐤', 'Piepser'], news: ['📰', 'Eilmeldung24'], crowd: ['💸', 'Spendierhosen'], checkin: ['📍', 'Hingegangen'], job: ['💼', 'KarriereKontakt'], video: ['▶️', 'GuckTube'], photo: ['📸', 'Knipsgram'], classifieds: ['🏷️', 'Ramschmarkt'], dating: ['💘', 'Herzklopfen'], recipe: ['🍳', 'Kochlöffel'], chat: ['💬', 'Hausflur-Chat'] }[h.platform];
+  const pf = { social: ['🐤', 'Piepser'], news: ['📰', 'Eilmeldung24'], crowd: ['💸', 'Spendierhosen'], checkin: ['📍', 'Hingegangen'], job: ['💼', 'KarriereKontakt'], video: ['▶️', 'GuckTube'], photo: ['📸', 'Knipsgram'], classifieds: ['🏷️', 'Ramschmarkt'], dating: ['💘', 'Herzklopfen'], recipe: ['🍳', 'Kochlöffel'], chat: ['💬', 'Hausflur-Chat'], forum: ['🤔', 'Weißwer?'], quote: ['🌅', 'Weisheit des Tages'], police: ['🚨', 'Polizeibericht'] }[h.platform];
   const cx = 70, cy = 190, cw = W - 140, ch = 920;
   ctx.fillStyle = '#17134D'; rr(ctx, cx, cy + 14, cw, ch, 40); ctx.fill();
   ctx.save(); rr(ctx, cx, cy, cw, ch, 40); ctx.clip();
@@ -1499,12 +1551,17 @@ async function renderHighlight(h) {
     y += ph + 10;
     ctx.fillStyle = '#17134D'; ctx.font = `800 40px ${F}`;
     for (const l of wrapLines(ctx, `${h.victim.name}: ${h.twist}`, tw, 3)) { y += 50; ctx.fillText(l, pad, y); }
+  } else if (h.platform === 'quote') {
+    ctx.fillStyle = '#17134D'; ctx.font = `italic 600 56px Georgia, serif`;
+    for (const l of wrapLines(ctx, `„${h.answer}“`, tw, 7)) { y += 72; ctx.fillText(l, pad, y); }
+    y += 30; ctx.fillStyle = accent; ctx.font = `800 48px ${F}`;
+    for (const l of wrapLines(ctx, `— ${h.twist}`, tw, 2)) { y += 58; ctx.fillText(l, pad, y); }
   } else if (h.platform === 'social') {
     ctx.fillStyle = '#17134D'; ctx.font = `500 50px ${F}`;
     for (const l of wrapLines(ctx, h.answer, tw, 6)) { y += 64; ctx.fillText(l, pad, y); }
     y += 20; twistBlock(56, 2);
   } else {
-    const labels = { news: ['', 'Kommentar:'], crowd: ['Spendenprojekt', 'Unterstützer sagt:'], checkin: ['📍', 'Bewertung:'], job: ['Profil von', 'Besondere Fähigkeit:'], video: ['', 'Top-Kommentar:'], classifieds: ['Zu verkaufen', 'Beschreibung:'], dating: ['Profil', 'Über mich:'], recipe: ['Rezept', 'Bewertung:'], chat: ['Nachricht im Chat', `Antwort von ${h.victim.name}:`] }[h.platform];
+    const labels = { news: ['', 'Kommentar:'], crowd: ['Spendenprojekt', 'Unterstützer sagt:'], checkin: ['📍', 'Bewertung:'], job: ['Profil von', 'Besondere Fähigkeit:'], video: ['', 'Top-Kommentar:'], classifieds: ['Zu verkaufen', 'Beschreibung:'], dating: ['Profil', 'Über mich:'], recipe: ['Rezept', 'Bewertung:'], chat: ['Nachricht im Chat', `Antwort von ${h.victim.name}:`], forum: ['Frage im Forum', 'Hilfreichste Antwort:'], police: ['Vorfall', `Zeugenaussage von ${h.victim.name}:`] }[h.platform];
     if (labels[0]) { ctx.fillStyle = '#6a6790'; ctx.font = `700 28px ${F}`; y += 10; ctx.fillText(labels[0], pad, y); }
     twistBlock(62, 4);
     if (h.platform === 'checkin') { y += 60; ctx.fillStyle = '#FFB800'; ctx.font = `48px ${F}`; ctx.fillText('★'.repeat(h.stars) + '☆'.repeat(5 - h.stars), pad, y); }
@@ -1563,6 +1620,9 @@ const PF_INTRO = {
   classifieds: 'Ihr schreibt eine Beschreibung. Jemand anderes bestimmt, was verkauft wird.',
   dating: 'Ihr schreibt euer „Über mich“. Jemand anderes bestimmt, wonach ihr sucht.',
   recipe: 'Ihr schreibt eine Bewertung. Jemand anderes bestimmt das Rezept.',
+  forum: 'Ihr schreibt die hilfreichste Antwort im Forum. Jemand anderes erfindet die Frage dazu.',
+  quote: 'Euer Satz wird zum Kalenderspruch. Jemand anderes bestimmt, wer ihn gesagt hat.',
+  police: 'Ihr macht eine Zeugenaussage. Jemand anderes bestimmt, was passiert ist.',
   chat: 'Ihr antwortet im Nachbarschafts-Chat. Jemand anderes schreibt die Nachricht davor.',
   photo: 'Ihr wählt ein Foto. Jemand anderes schreibt eure Bildunterschrift. Alles zählt doppelt.',
 };

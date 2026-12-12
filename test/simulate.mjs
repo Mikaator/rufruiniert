@@ -185,7 +185,8 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   ['a', 'b', 'c'].forEach((id) => f.join(id, id));
   f.updateSettings('a', { family: true, categories: ['peinlich'] });
   f.start('a');
-  assert.ok(f.items.every((x) => ['geld', 'alltag', 'schule', 'verrueckt'].includes(x.category)));
+  const { CATEGORIES } = await import('../src/content.js');
+  assert.ok(f.items.every((x) => !CATEGORIES.find((c) => c.id === x.category).spicy));
   console.log('✓ Kategorien: Auswahl greift, Familienmodus sperrt spicy');
 }
 // Unfertige Antworten werden bei Zeitablauf genommen
@@ -489,5 +490,31 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(g.items.every((x) => x.askedBy !== x.victimId), 'niemand bekommt die eigene Frage');
   assert.equal(g.viewFor('a').task.category.id, 'eigene');
   console.log('✓ Eigene Fragen: Schalter, Limits, nie die eigene Frage');
+}
+// Plattform-Auswahl und Finale ohne Foto
+{
+  const { g, until } = makeGame(29);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { platforms: ['classifieds', 'police', 'gibtsnicht'], photoFinal: false, gameLength: 'lang' });
+  assert.deepEqual(g.settings.platforms, ['classifieds', 'police']);
+  g.updateSettings('a', { platforms: [] });
+  assert.deepEqual(g.settings.platforms, ['classifieds', 'police']); // mindestens eine bleibt
+  g.start('a');
+  assert.equal(g.platforms.length, 6);
+  assert.ok(g.platforms.every((p) => ['classifieds', 'police'].includes(p)));
+  assert.ok(g.platforms.every((p, i) => i === 0 || p !== g.platforms[i - 1]), 'nie zweimal direkt hintereinander');
+  // durchspielen bis zum Finale: doppelte Punkte ohne Foto
+  for (let r = 1; r < 6; r++) { until('reveal'); while (g.phase === 'reveal') g.next('a'); until('results'); g.next('a'); }
+  assert.equal(g.round, 6);
+  assert.ok(g.isFinal);
+  assert.equal(g.viewFor('a').task.type, 'answer');
+  until('reveal'); while (g.phase === 'reveal') g.next('a'); until('results');
+  assert.equal(g.viewFor('a').multiplier, 2);
+  const { g: h } = makeGame(30);
+  ['a', 'b', 'c'].forEach((id) => h.join(id, id));
+  h.updateSettings('a', { platforms: ['quote'] });
+  h.start('a');
+  assert.deepEqual(h.platforms, ['quote', 'quote', 'quote', 'photo']);
+  console.log('✓ Plattform-Auswahl, Finale ohne Foto zählt doppelt');
 }
 console.log('Alles grün.');

@@ -717,3 +717,81 @@ body.tv .tv-lobby .qr { width: 220px; height: 220px; }
 .cq-list li.used span { opacity: .55; text-decoration: line-through; }
 .cq-list li button { flex: none; width: 32px; height: 32px; border-radius: 10px; border: 0; background: rgba(255,255,255,.12); color: var(--paper); font-weight: 800; }
 .reveal.s-post:not(.s-slam) .stage-b .pf-chat .msg.in .tw { display: none; }
+
+/* ---------- Weißwer? (Ratgeber-Forum) ---------- */
+.post.pf-forum .brand { background: #7C4DFF; }
+.post.pf-forum .fq { background: #f3efff; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.post.pf-forum .fq-label { font-size: 12px; font-weight: 700; color: #6a6790; }
+.post.pf-forum .fq-q { font-size: 20px; line-height: 1.2; }
+.post.pf-forum .fq-q .tw::before { content: '❓ '; }
+.post.pf-forum .fq-meta { font-size: 12px; color: #6a6790; }
+.post.pf-forum .fa { position: relative; border: 2px solid #2ED47A; border-radius: 12px; padding: 22px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.post.pf-forum .fa-badge { position: absolute; top: -12px; left: 12px; background: #2ED47A; color: #06371f; font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 99px; border: 2px solid var(--ink); }
+
+/* ---------- Weisheit des Tages (Kalenderspruch) ---------- */
+.post.pf-quote .brand { background: #FF8C42; }
+.post.pf-quote .qt-poster { position: relative; overflow: hidden; padding: 28px 22px 30px; min-height: 230px; display: flex; flex-direction: column; justify-content: center; gap: 12px;
+  background: linear-gradient(180deg, #2b1a5e 0%, #b3456b 55%, #ffb36b 100%); color: #fff; }
+.post.pf-quote .qt-sun { position: absolute; left: 50%; bottom: 18%; width: 150px; height: 150px; margin-left: -75px; border-radius: 50%;
+  background: radial-gradient(circle, #ffe7a3, #ffb347 60%, rgba(255,179,71,0) 72%); opacity: .85; }
+.post.pf-quote .qt-hills { position: absolute; left: -10%; right: -10%; bottom: -40px; height: 90px; border-radius: 50% 50% 0 0; background: #3b1f4a; opacity: .85; }
+.post.pf-quote .qt-text { position: relative; z-index: 1; margin: 0; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 24px; line-height: 1.25; text-shadow: 0 2px 10px rgba(0,0,0,.35); overflow-wrap: anywhere; }
+.post.pf-quote .qt-by { position: relative; z-index: 1; align-self: flex-end; font-weight: 800; font-size: 18px; text-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.post.pf-quote .qt-by .tw { color: #FFE14D; }
+.post.pf-quote .qt-date { position: absolute; z-index: 1; top: 10px; right: 12px; font-size: 12px; font-weight: 700; opacity: .8; }
+
+/* ---------- Polizeibericht ---------- */
+.post.pf-police .brand { background: #1D3A8A; }
+.post.pf-police .pl-bar { display: flex; height: 10px; }
+.post.pf-police .pl-bar i { flex: 1; }
+.post.pf-police .pl-red { background: #E3262F; }
+.post.pf-police .pl-blue { background: #2F6BFF; }
+.post.pf-police .pl-form { position: relative; background: #fbfaf5 repeating-linear-gradient(#fbfaf5 0 27px, #e7e4d8 27px 28px); font-family: 'Courier New', ui-monospace, monospace; }
+.post.pf-police .pl-row { display: flex; justify-content: space-between; font-size: 13px; border-bottom: 1.5px dashed #cfcab8; padding-bottom: 4px; }
+.post.pf-police .pl-row span { color: #6a6790; }
+.post.pf-police .pl-field h4 { margin: 0 0 2px; font-size: 12px; color: #1D3A8A; font-family: var(--font); }
+.post.pf-police .pl-case { font-family: var(--font); font-size: 21px; line-height: 1.2; }
+.post.pf-police .pl-case .tw { color: #B3141C; }
+.post.pf-police .pl-stmt { font-size: 16px; }
+.post.pf-police .pl-stamp { position: absolute; right: 12px; top: 54px; font-family: var(--font); font-weight: 800; font-size: 13px; color: #1D3A8A; border: 3px solid #1D3A8A; padding: 3px 8px; border-radius: 6px; transform: rotate(8deg); opacity: 0; }
+
+/* Mini-Ansicht */
+.post.mini .qt-poster { min-height: 0; padding: 18px 16px; }
+.post.mini .qt-text { font-size: 18px; }
+.post.mini .qt-sun { width: 90px; height: 90px; margin-left: -45px; }
+.post.mini .fq-meta, .post.mini .pl-row, .post.mini .pl-stamp, .post.mini .pl-bar { display: none; }
+.post.mini .fq-q, .post.mini .pl-case { font-size: 18px; }
+
+/* ---------- Animationen beim Aufdecken ---------- */
+/* Forum: Antwort-Box gleitet hoch, Haken-Abzeichen ploppt */
+.reveal.done .pf-forum .fa-badge { animation: stamp-in .5s cubic-bezier(.2,1.6,.4,1) both; }
+.reveal.done .pf-forum .fa { animation: glow-green 1.4s ease-out both; }
+@keyframes glow-green { 0% { box-shadow: 0 0 0 0 rgba(46,212,122,.7); } 100% { box-shadow: 0 0 0 14px rgba(46,212,122,0); } }
+
+/* Kalenderspruch: Sonne geht auf, Signatur schreibt sich */
+.reveal.s-post .pf-quote .qt-sun { animation: sunrise 1.4s cubic-bezier(.2,.8,.3,1) both; }
+.reveal.done .pf-quote .qt-poster::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); animation: sheen 1.2s ease-out both; }
+@keyframes sunrise { from { transform: translateY(120px); opacity: .2; } }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Polizeibericht: Blaulicht blinkt, Stempel knallt drauf */
+.reveal.s-slam .pf-police .pl-bar i, .reveal.done .pf-police .pl-bar i { animation: siren .5s steps(1) infinite; }
+.reveal.s-slam .pf-police .pl-blue, .reveal.done .pf-police .pl-blue { animation-delay: .25s; }
+.reveal.done .pf-police .pl-stamp { animation: stamp-police .45s cubic-bezier(.2,1.6,.4,1) .4s both; }
+@keyframes siren { 0% { filter: brightness(1.6); box-shadow: 0 0 18px 4px currentColor; } 50% { filter: brightness(.5); box-shadow: none; } }
+.post.pf-police .pl-red { color: #E3262F; } .post.pf-police .pl-blue { color: #2F6BFF; }
+@keyframes stamp-police { from { opacity: 0; transform: scale(2.4) rotate(-10deg); } to { opacity: 1; transform: rotate(8deg); } }
+
+/* Kategorie-Abzeichen „verdrehbar“ und Plattform-Auswahl */
+.cat .cs.twisty { background: var(--mint); color: var(--ink); }
+.cat.final { border-style: dashed; }
+.cat.final.on { border-style: solid; }
+/* Raster darf nie breiter als der Bildschirm werden */
+.catgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cat { min-width: 0; }
+.cat .cn { overflow-wrap: anywhere; hyphens: auto; }
+.post.pf-police .pl-form { padding-bottom: 44px; }
+.post.pf-police .pl-stamp { top: auto; bottom: 10px; }
+.reveal.done .pf-forum .fa-badge { animation: badge-pop .5s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes badge-pop { from { opacity: 0; transform: scale(2); } }
+.pfs .cat .cn { font-size: 14px; hyphens: manual; }

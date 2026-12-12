@@ -71,7 +71,8 @@ export class Game {
     this.players = [];
     this.audience = new Map();
     this.hostId = null;
-    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal', customQuestions: false };
+    this.settings = { family: false, longTimers: false, categories: [...DEFAULT_CATEGORIES], times: { ...DEFAULT_TIMES }, textLength: 'normal', gameLength: 'normal', customQuestions: false,
+      platforms: [...REGULAR_PLATFORMS], photoFinal: true };
     this.custom = [];               // eigene Fragen: { id, q, by }
     this.invited = new Map();       // nach „Noch ein Spiel“: wer per Button wieder mitmachen kann
     this.kicked = new Set();
@@ -102,7 +103,8 @@ export class Game {
   player(id) { return this.players.find((p) => p.id === id); }
   get platform() { return this.platforms[this.round - 1] || null; }
   get totalRounds() { return this.platforms.length || TOTAL_ROUNDS; }
-  get isFinal() { return this.platform === FINAL_PLATFORM; }
+  // Die letzte Runde ist immer das Finale (doppelte Punkte), mit oder ohne Foto
+  get isFinal() { return this.round > 0 && this.round === this.totalRounds; }
   factor(phase) { return this.settings.longTimers && phase !== 'reveal' ? 2 : 1; }
 
   setTimer(phase, seconds) {
@@ -289,6 +291,11 @@ export class Game {
     if (typeof patch.family === 'boolean') this.settings.family = patch.family;
     if (typeof patch.longTimers === 'boolean') this.settings.longTimers = patch.longTimers;
     if (typeof patch.customQuestions === 'boolean') this.settings.customQuestions = patch.customQuestions;
+    if (typeof patch.photoFinal === 'boolean') this.settings.photoFinal = patch.photoFinal;
+    if (Array.isArray(patch.platforms)) {
+      const valid = [...new Set(patch.platforms.filter((x) => REGULAR_PLATFORMS.includes(x)))];
+      if (valid.length) this.settings.platforms = valid;
+    }
     if (TEXT_LENGTHS[patch.textLength]) this.settings.textLength = patch.textLength;
     if (GAME_LENGTHS[patch.gameLength]) this.settings.gameLength = patch.gameLength;
     if (Array.isArray(patch.seen)) patch.seen.slice(0, 1000).forEach((q) => typeof q === 'string' && this.seenBefore.add(q.slice(0, 200)));
@@ -358,7 +365,19 @@ export class Game {
     const n = this.humans().length;
     if (n < MIN_PLAYERS) throw new Error(`Ihr braucht mindestens ${MIN_PLAYERS} Spieler.`);
     this.resetMatch();
-    this.platforms = [...shuffle(REGULAR_PLATFORMS, this.rand).slice(0, GAME_LENGTHS[this.settings.gameLength].regular), FINAL_PLATFORM];
+    // Nur die Plattformen, die der Host ausgewählt hat; bei wenigen Plattformen wiederholen sie sich
+    const enabled = this.settings.platforms.filter((x) => REGULAR_PLATFORMS.includes(x));
+    const pool = enabled.length ? enabled : REGULAR_PLATFORMS;
+    const need = GAME_LENGTHS[this.settings.gameLength].regular + (this.settings.photoFinal ? 0 : 1);
+    const picked = [];
+    while (picked.length < need) {
+      for (const pf of shuffle(pool, this.rand)) {
+        if (picked.length >= need) break;
+        if (pool.length > 1 && picked[picked.length - 1] === pf) continue; // nicht zweimal direkt hintereinander
+        picked.push(pf);
+      }
+    }
+    this.platforms = this.settings.photoFinal ? [...picked, FINAL_PLATFORM] : picked;
     this.startRound();
   }
 
@@ -819,6 +838,7 @@ export class Game {
       minPlayers: MIN_PLAYERS,
       timeOptions: this.phase === 'lobby' ? TIME_OPTIONS : undefined,
       profileOptions: this.canEditProfile() ? { avatars: AVATARS, colors: COLORS } : undefined,
+      platformOptions: this.phase === 'lobby' ? REGULAR_PLATFORMS.map((id) => ({ id, name: PLATFORMS[id].name, icon: PLATFORMS[id].icon })) : undefined,
       gameLengths: this.phase === 'lobby' ? Object.entries(GAME_LENGTHS).map(([gid, v]) => ({ id: gid, name: v.name, rounds: v.regular + 1 })) : undefined,
       reactions: REACTIONS,
       seenCount: this.phase === 'lobby' ? new Set([...this.usedPrompts, ...this.seenBefore]).size : undefined,
