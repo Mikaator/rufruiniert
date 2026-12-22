@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.5'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.6'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -581,7 +581,7 @@ const screens = {
       </div>`;
     }
     const missing = Math.max(0, S.minPlayers - humans.length);
-    return `${topbar({ timer: false })}<div class="body">
+    return `${topbar({ timer: false })}<div class="body lobby"><div class="col-a">
       <section class="join-card">
         <div class="qr" id="qr" role="img" aria-label="QR-Code zum Beitreten"></div>
         <div class="jc-code">
@@ -598,6 +598,20 @@ const screens = {
       </section>
       <ul class="plist" id="plist"></ul>
       ${S.you.role === 'player' ? `<p class="small">Tipp auf dich, um dein Profil anzupassen.${host ? ' Tipp zweimal auf jemand anderen, um ihn zu entfernen.' : ''}</p>` : ''}
+      ${host ? `<div class="actions last">
+        <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
+      </div>` : `<div class="actions last"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
+      <details class="howto late"><summary>So wird gespielt</summary><ol>
+        <li><b>Ehrlich antworten.</b> Jeder bekommt eine Frage und antwortet.</li>
+        <li><b>Verdrehen.</b> Du bekommst die Antwort von jemand anderem – ohne die Frage – und gibst ihr einen fiesen Zusammenhang.</li>
+        <li><b>Abstimmen.</b> Alle Beiträge werden enthüllt. Wer steht am schlimmsten da?</li>
+        <li><b>Punkte.</b> 100 pro Stimme fürs Verdrehen, 20 Mitleidspunkte fürs Opfer, 150 für den Best Burn. Im Finale zählt alles doppelt.</li>
+        <li><b>Täter raten.</b> Ab vier Leuten tippst du, wer deine Antwort verdreht hat. Richtig gibt 50 Punkte.</li>
+        <li><b>Joker.</b> Einmal pro Spiel setzt du ihn auf deine Verdrehung: doppelte Punkte, aber ohne eine Stimme verlierst du 100.</li>
+      </ol></details>
+      ${host ? '<button class="btn ghost danger late" data-act="close">Raum schließen</button>' : ''}
+      <p class="version late">Version ${APP_VERSION}</p>
+      </div><div class="col-b">
       <section class="cats pfs">
         <h2>Plattformen</h2>
         <p class="small">${host ? 'Wähl aus, auf welchen Seiten gespielt wird.' : 'Auf diesen Seiten wird gespielt.'}</p>
@@ -661,20 +675,8 @@ const screens = {
           <input type="checkbox" class="switch" data-set="customQuestions" ${S.settings.customQuestions ? 'checked' : ''}></label>
         <label class="toggle adult-toggle"><span class="txt"><b>18+ freischalten</b><span>Schlafzimmer, Nach Mitternacht und Versaut. Es geht direkt um Sex. Nur wenn alle in der Runde volljährig sind.</span></span>
           <input type="checkbox" class="switch" data-set="adult" ${S.settings.adult ? 'checked' : ''}></label>
-      </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
-      <details class="howto"><summary>So wird gespielt</summary><ol>
-        <li><b>Ehrlich antworten.</b> Jeder bekommt eine Frage und antwortet.</li>
-        <li><b>Verdrehen.</b> Du bekommst die Antwort von jemand anderem – ohne die Frage – und gibst ihr einen fiesen Zusammenhang.</li>
-        <li><b>Abstimmen.</b> Alle Beiträge werden enthüllt. Wer steht am schlimmsten da?</li>
-        <li><b>Punkte.</b> 100 pro Stimme fürs Verdrehen, 20 Mitleidspunkte fürs Opfer, 150 für den Best Burn. Im Finale zählt alles doppelt.</li>
-        <li><b>Täter raten.</b> Ab vier Leuten tippst du, wer deine Antwort verdreht hat. Richtig gibt 50 Punkte.</li>
-        <li><b>Joker.</b> Einmal pro Spiel setzt du ihn auf deine Verdrehung: doppelte Punkte, aber ohne eine Stimme verlierst du 100.</li>
-      </ol></details>
-      ${host ? '<button class="btn ghost danger" data-act="close">Raum schließen</button>' : ''}
-      <p class="version">Version ${APP_VERSION}</p>
-      ${host ? `<div class="actions">
-        <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
-      </div>` : `<div class="actions"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
+      </section>` : `<p class="lead hostwait" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
+      </div>
     </div>`;
   },
 
@@ -688,7 +690,7 @@ const screens = {
     }
     if (t.type === 'photo') {
       photoChoice = null;
-      return `${topbar()}<div class="body">
+      return `${topbar()}<div class="body duo photos">
         <div class="prompt-card"><span class="kicker">📸 Finale</span><h1>Welches Foto kommt in dein Profil?</h1>
         <p class="secret">Jemand anderes schreibt gleich die Bildunterschrift – in deinem Namen.</p></div>
         <div class="photo-grid" id="pgrid">
@@ -701,14 +703,14 @@ const screens = {
         <div class="actions"><button class="btn" data-act="photo-ok" id="photook" disabled>Foto auswählen</button></div>
       </div>`;
     }
-    return `${topbar()}<div class="body">
+    return `${topbar()}<div class="body duo">
       <div class="prompt-card"><span class="kicker">${t.category ? `${t.category.emoji} ${esc(t.category.name)}` : `${S.platform.icon} ${esc(S.platform.name)}`}</span>
         <h1>${esc(t.prompt)}</h1>
         <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort. Verrat nicht, worum es geht, dann lässt sie sich besser verdrehen.</p>
         ${t.swapsLeft > 0 ? `<button class="swap" data-act="swap">🔄 Andere Frage <span>(noch ${t.swapsLeft})</span></button>` : ''}</div>
       <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
         <span class="count" id="cnt">0/${t.max}</span></div>
-      <div class="actions"><button class="btn" data-act="submit">Antwort abschicken</button></div>
+      <div class="actions"><button class="btn" data-act="submit">Antwort abschicken</button><p class="keys">Enter schickt ab, Umschalt + Enter macht eine neue Zeile</p></div>
     </div>`;
   },
 
@@ -720,7 +722,7 @@ const screens = {
     }
     const pf = S.platform;
     const preview = { id: 'preview', platform: pf.id, victim: t.victim, answer: t.answer, photo: t.photo, stars: t.stars, twist: '' };
-    return `${topbar()}<div class="body">
+    return `${topbar()}<div class="body twisting"><div class="col-a">
       <div class="prompt-card"><span class="kicker">😈 ${esc(pf.twistTask.replace('{victim}', t.victim.name))}</span>
         <h1>${t.photo ? `${esc(t.victim.name)} hat dieses Foto gewählt.` : `Verdreh die Antwort von ${esc(t.victim.name)}.`}</h1></div>
       ${t.photo ? '' : `<blockquote class="src-answer"><span class="sa-who">${av(t.victim)}${esc(t.victim.name)} hat geantwortet – die Frage kennst du nicht:</span><span class="sa-text" id="satext">„${esc(t.answer)}“</span></blockquote>`}
@@ -728,9 +730,11 @@ const screens = {
         <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
         <span class="count" id="cnt">0/${t.max}</span></div>
       ${t.joker ? `<button class="joker" id="joker" data-act="joker" aria-pressed="${t.joker.on}"><span class="jk">🃏</span><span><b>Joker setzen</b><small>Doppelte Punkte. Ohne Stimme verlierst du ${t.joker.loss}. Einmal pro Spiel.</small></span></button>` : ''}
+      <div class="actions last"><button class="btn pink" data-act="submit">Verdrehen</button><p class="keys">Enter schickt ab</p></div>
+      </div><div class="col-b">
       <p class="small">So sieht es nachher aus:</p>
       <div id="preview" class="compact">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
-      <div class="actions"><button class="btn pink" data-act="submit">Verdrehen</button></div>
+      </div>
     </div>`;
   },
 
@@ -782,6 +786,7 @@ const screens = {
           </button>`;
         }).join('')}
       </div>
+      ${!voted && canAny ? '<p class="keys">Oder die Zahl auf der Tastatur drücken</p>' : ''}
       ${voted || !canAny ? hostSkip() : ''}
     </div>`;
   },
@@ -806,7 +811,7 @@ const screens = {
       </div>`;
     const question = (p) => (p.prompt ? `<p class="q">Die Frage war: <b>${esc(p.prompt)}</b></p>` : '');
     const fav = (p) => (p.audienceFavorite ? '<div class="badges"><span class="badge aud">Liebling des Publikums</span></div>' : '');
-    return `${topbar({ timer: false })}<div class="body">
+    return `${topbar({ timer: false })}<div class="body ${burns.length ? 'split' : ''}"><div class="col-a">
       <div class="prompt-card"><h1>${burns.length ? (S.round === S.totalRounds ? 'Der letzte Best Burn' : `Best Burn in Runde ${S.round}`) : 'Niemand hat eine Stimme bekommen'}</h1>
         ${S.multiplier > 1 ? '<p class="lead">Finale: Alle Punkte zählen doppelt.</p>' : ''}</div>
       ${burns.length ? `<div class="res-list">${burns.map((p) => `
@@ -818,6 +823,7 @@ const screens = {
           ${question(p)}
           ${tv ? '' : `<button class="mini-btn ghosty" data-hl-round="${S.round}" data-hl-twist="${esc(p.twist || '')}">🖼️ Als Bild speichern</button>`}
         </section>`).join('')}</div>` : ''}
+      </div><div class="col-b">
       <h2>Punktestand</h2>
       <div class="board" id="board">${players.map((p, i) => {
         const gain = p.score - old(p);
@@ -830,7 +836,7 @@ const screens = {
         <div class="res">${fav(p)}${postHTML(p, { mini: true })}${question(p)}${lines(p)}${voters(p)}</div></details>`).join('')}</div>` : ''}
       ${host ? `<div class="actions"><button class="btn" data-act="next">${S.isLastRound ? 'Endstand zeigen' : S.round + 1 === S.totalRounds ? 'Zum Finale' : 'Nächste Runde'}</button></div>`
         : `<p class="small">${esc(S.hostName || 'Der Host')} startet die nächste Runde.</p>`}
-    </div>`;
+    </div></div>`;
   },
 
   end() {
@@ -841,12 +847,14 @@ const screens = {
       <span class="av">${avInner(p)}</span><span class="nm">${esc(p.name)}</span>
       <div class="block"><span class="place">${place}</span><small>${p.score}</small></div></div>` : '<div></div>';
     const winner = r[0];
-    return `${topbar({ timer: false })}<div class="body">
+    return `${topbar({ timer: false })}<div class="body split"><div class="col-a">
       <div class="prompt-card winner"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
         <p class="winner-line">Alle anderen haben jetzt einen Ruf zu reparieren.</p></div>
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
+      </div><div class="col-b">
       <section class="titles"><h2>Dafür seid ihr jetzt bekannt</h2>
         <ol>${r.map((p, i) => `<li class="${p.id === S.you.id ? 'me' : ''}" style="--c:${esc(p.color)};--i:${i}">${av(p)}<span class="tt"><span>${i + 1}. ${esc(p.name)}</span>${p.award ? `<b>${p.award.name}</b><small>${esc(p.award.text)}</small>` : ''}</span><span class="te">${p.award?.emoji || ''}</span></li>`).join('')}</ol></section>
+      </div>
       ${S.highlights && S.highlights.length && S.you.role !== 'tv' ? `<section class="hl">
         <h2>Highlights</h2>
         <p class="small">Die Best Burns jeder Runde als Bild zum Teilen oder Speichern.</p>
@@ -880,7 +888,7 @@ function render() {
     const keepScroll = S.phase === 'vote' && prev === 'vote';
     const y = scrollY;
     const screen = S.you.role === 'invited' ? screens.invited : screens[S.phase];
-    app.innerHTML = `<div class="screen ${keepScroll ? '' : 'enter'}">${screen()}</div>`;
+    app.innerHTML = `<div class="screen p-${S.phase} ${keepScroll ? '' : 'enter'}">${screen()}</div>`;
     if (keepScroll) scrollTo(0, y); else scrollTo(0, 0);
     bind();
     after();
@@ -1214,6 +1222,21 @@ function bind() {
   }
 }
 
+// Am PC geht alles auch mit der Tastatur: Enter für weiter, Zahlen zum Abstimmen, Reagieren und Raten
+const isPC = matchMedia('(min-width: 960px) and (hover: hover) and (pointer: fine)');
+addEventListener('keydown', (e) => {
+  if (!S || !isPC.matches || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('#sheet.open')) return;
+  if (document.activeElement && document.activeElement !== document.body) {
+    if (document.activeElement.matches('input, textarea, select, summary, a')) return;
+    if (e.key === 'Enter') return; // der angewählte Knopf reagiert selbst
+  }
+  if (e.key === 'Enter' && ['reveal', 'results'].includes(S.phase)) { const b = $('.actions [data-act="next"]'); if (b) { e.preventDefault(); b.click(); } return; }
+  if (!/^[1-9]$/.test(e.key)) return;
+  const list = S.phase === 'vote' ? $$('[data-vote]:not(:disabled)') : S.phase === 'reveal' ? $$('[data-rx]') : S.phase === 'answer' ? $$('[data-photo]') : [];
+  const b = list[e.key - 1];
+  if (b) { e.preventDefault(); b.click(); }
+});
+
 async function act(name, el) {
   switch (name) {
     case 'share': {
@@ -1315,7 +1338,7 @@ function after() {
   if (S.phase === 'reveal') playReveal();
   if (S.phase === 'results') playResults();
   if (S.phase === 'end') { confetti(); if (!reduceMotion) sfx.drum(2.1); sfx.fanfare(); drawHighlightThumbs(); }
-  if (S.phase === 'answer' && S.task && !S.task.done && S.task.type === 'answer') setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
+  if ((S.phase === 'answer' || (S.phase === 'twist' && isPC.matches)) && S.task && !S.task.done && $('#txt')) setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
 }
 
 // Auszählung: Stimmen fallen einzeln, dann der Stempel, dann der Täter. Zeiten passen zu .res.hero im CSS.
