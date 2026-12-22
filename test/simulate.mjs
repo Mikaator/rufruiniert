@@ -615,6 +615,25 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
     g.swapQuestion(it.victimId, { phase: 'answer', round: 1 });
     assert.ok(PLATFORMS[pf].shapes.includes(shapeOf.get(it.prompt)), `${pf} nach Wechsel: ${it.prompt}`);
   }
+  // Vollständig: jedes Thema hat jede Form mindestens fünfmal, keine Frage doppelt, nichts zu lang
+  const { SHAPES, CATEGORIES } = await import('../src/content.js');
+  const all = Object.values(QUESTIONS).flat().map((x) => x.q);
+  assert.equal(new Set(all.map((x) => x.toLowerCase())).size, all.length, 'Frage doppelt');
+  for (const c of CATEGORIES) for (const s of Object.keys(SHAPES)) assert.ok(QUESTIONS[c.id].filter((x) => x.shape === s).length >= (c.adult ? 6 : 5), `${c.id}/${s}`);
+  for (const q of all) assert.ok(q.length <= 110 && /[?.“]$/.test(q), q);
+  // Nur eine Kategorie, volle Runde, viele Partien: nie eine völlig unpassende Frage, nie doppelt in einer Runde
+  for (const pf of REGULAR_PLATFORMS) {
+    const { g } = makeGame(77);
+    for (let i = 0; i < 8; i++) g.join(`p${i}`, `p${i}`);
+    g.updateSettings('p0', { categories: ['essen'], platforms: [pf], photoFinal: false, gameLength: 'lang' });
+    g.start('p0');
+    const ok = [...PLATFORMS[pf].shapes, ...PLATFORMS[pf].alt];
+    for (let r = 0; r < 5; r++) {
+      assert.ok(g.items.every((x) => ok.includes(shapeOf.get(x.prompt))), `${pf} Runde ${r + 1}`);
+      if (PLATFORMS[pf].shapes.length + 1 > 2) assert.equal(new Set(g.items.map((x) => x.prompt)).size, 8, `${pf} doppelt`);
+      g.startRound();
+    }
+  }
   console.log('✓ Jede Plattform bekommt nur Fragen mit passender Antwortform');
 }
 // 18+ Kategorien

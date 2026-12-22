@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.4'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.5'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,6 +27,11 @@ let fatal = false;
 let lastRevealKey = '';
 
 // ---------- Verbindung ----------
+function newer(a, b) {
+  const x = String(a || '').split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
 function connect() {
   if (!session) return;
   fatal = false;
@@ -51,9 +56,12 @@ function connect() {
       S = msg.state;
       offset = S.serverNow - Date.now();
       // Neue Version erst übernehmen, wenn gerade nicht gespielt wird (Lobby oder Spielende)
-      if (S.version && S.version !== APP_VERSION && ['lobby', 'end'].includes(S.phase) && !window.__updating) {
+      // Nur wenn der Server wirklich neuer ist: Ein Raum von vor dem Update meldet noch die alte Version
+      const nb = $('#newver');
+      if (!newer(S.version, APP_VERSION)) {
+        nb.hidden = true;
+      } else if (['lobby', 'end'].includes(S.phase) && !window.__updating) {
         window.__updating = true;
-        const nb = $('#newver');
         nb.hidden = false;
         // Nur einmal automatisch neu laden, damit es keine Endlosschleife gibt
         if (store.get('rr-upd', sessionStorage) !== S.version) {
@@ -651,7 +659,7 @@ const screens = {
           <input type="checkbox" class="switch" data-set="longTimers" ${S.settings.longTimers ? 'checked' : ''}></label>
         <label class="toggle"><span class="txt"><b>Eigene Fragen</b><span>Alle können Fragen für die Runde einreichen</span></span>
           <input type="checkbox" class="switch" data-set="customQuestions" ${S.settings.customQuestions ? 'checked' : ''}></label>
-        <label class="toggle adult-toggle"><span class="txt"><b>18+ freischalten</b><span>Schlafzimmer, Nach Mitternacht und Zweideutig. Nur wenn alle in der Runde volljährig sind.</span></span>
+        <label class="toggle adult-toggle"><span class="txt"><b>18+ freischalten</b><span>Schlafzimmer, Nach Mitternacht und Versaut. Es geht direkt um Sex. Nur wenn alle in der Runde volljährig sind.</span></span>
           <input type="checkbox" class="switch" data-set="adult" ${S.settings.adult ? 'checked' : ''}></label>
       </section>` : `<p class="lead" id="hostwait">${S.you.role === 'audience' ? 'Du schaust zu und stimmst später mit ab.' : `Du bist drin. ${esc(S.hostName || 'Der Host')} startet gleich.`}</p>`}
       <details class="howto"><summary>So wird gespielt</summary><ol>
@@ -696,7 +704,7 @@ const screens = {
     return `${topbar()}<div class="body">
       <div class="prompt-card"><span class="kicker">${t.category ? `${t.category.emoji} ${esc(t.category.name)}` : `${S.platform.icon} ${esc(S.platform.name)}`}</span>
         <h1>${esc(t.prompt)}</h1>
-        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort, nicht die Frage – also wiederhol sie nicht.</p>
+        <p class="secret">${esc(S.platform.victimTask)} Die anderen sehen später nur deine Antwort. Verrat nicht, worum es geht, dann lässt sie sich besser verdrehen.</p>
         ${t.swapsLeft > 0 ? `<button class="swap" data-act="swap">🔄 Andere Frage <span>(noch ${t.swapsLeft})</span></button>` : ''}</div>
       <div class="field"><textarea class="input" id="txt" maxlength="${t.max}" placeholder="Deine ehrliche Antwort" enterkeyhint="send"></textarea>
         <span class="count" id="cnt">0/${t.max}</span></div>

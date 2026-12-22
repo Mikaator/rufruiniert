@@ -464,23 +464,29 @@ export class Game {
     return picked.length ? picked : allowed;
   }
 
-  // Fragen, deren Antwortform zur Plattform passt (z. B. Ratschläge fürs Forum,
-  // Fähigkeiten fürs Job-Profil). Reicht das nicht, wird schrittweise erweitert.
+  // Fragen, deren Antwortform zur Plattform passt. Reihenfolge, wenn die Auswahl knapp wird:
+  // neu und passend, neu und fast passend, schon gehabt und passend, erst dann irgendwas.
   questionPool(need, platform) {
     const cats = this.activeCategories();
     const all = cats.flatMap((cat) => (QUESTIONS[cat] || []).map((x) => ({ q: x.q, shape: x.shape, cat })));
-    const shapes = PLATFORMS[platform]?.shapes;
-    const fits = shapes ? all.filter((x) => shapes.includes(x.shape)) : all;
+    const { shapes, alt = [] } = PLATFORMS[platform];
     const isFresh = (x) => !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q);
-    let base = fits.filter(isFresh);
-    if (base.length < need) base = [...base, ...all.filter((x) => isFresh(x) && !base.includes(x))];
-    if (base.length < need) base = fits.length >= need ? fits : all;
-    // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen, passende Form zuerst
-    const fitFirst = (list) => (shapes ? [...list.filter((x) => shapes.includes(x.shape)), ...list.filter((x) => !shapes.includes(x.shape))] : list);
-    const byCat = cats.map((cat) => fitFirst(shuffle(base.filter((x) => x.cat === cat), this.rand)));
+    const fits = (x) => shapes.includes(x.shape), almost = (x) => alt.includes(x.shape);
+    const tiers = [
+      all.filter((x) => fits(x) && isFresh(x)),
+      all.filter((x) => almost(x) && isFresh(x)),
+      all.filter((x) => fits(x) && !isFresh(x)),
+      all.filter((x) => almost(x) && !isFresh(x)),
+    ];
     const out = [];
-    for (let i = 0; out.length < base.length; i++) {
-      for (const list of shuffle(byCat, this.rand)) if (list[i]) out.push(list[i]);
+    for (const tier of tiers) {
+      if (out.length >= need) break;
+      // Kategorien gleichmäßig mischen: reihum aus jeder Kategorie ziehen
+      const byCat = cats.map((cat) => shuffle(tier.filter((x) => x.cat === cat), this.rand));
+      const end = out.length + tier.length;
+      for (let i = 0; out.length < end; i++) {
+        for (const list of shuffle(byCat, this.rand)) if (list[i]) out.push(list[i]);
+      }
     }
     // Eigene Fragen der Runde kommen zuerst dran (jede nur einmal)
     if (this.settings.customQuestions) {
