@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.3'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.4'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,6 +67,8 @@ function connect() {
       render();
     } else if (msg.type === 'react') {
       floatReaction(msg.emoji, msg.color);
+    } else if (msg.type === 'poke') {
+      poked(msg.name);
     } else if (msg.type === 'info') {
       toast(msg.msg);
     } else if (msg.type === 'error') {
@@ -220,10 +222,13 @@ const sfx = {
   stamp() { noise(0.12, 0.3); tone(180, 0.15, { type: 'triangle', vol: 0.22, slide: 0.6 }); },
   phase() { tone(392, 0.12, { type: 'triangle', vol: 0.1 }); tone(587, 0.16, { type: 'triangle', vol: 0.1, delay: 0.1 }); },
   notif() { tone(1320, 0.1, { vol: 0.09 }); tone(1760, 0.16, { vol: 0.08, delay: 0.09 }); },
+  drum(sec) { for (let i = 0; i < sec * 18; i++) noise(0.05, 0.04 + 0.08 * (i / (sec * 18)), i / 18); },
+  drop(i) { tone(420 + i * 70, 0.09, { type: 'triangle', vol: 0.12, slide: 1.3 }); },
+  poke() { tone(240, 0.09, { type: 'square', vol: 0.08 }); tone(240, 0.09, { type: 'square', vol: 0.08, delay: 0.14 }); },
   whoosh() { noise(0.4, 0.12); tone(300, 0.35, { type: 'sine', vol: 0.06, slide: 3 }); },
   pop() { tone(500 + Math.random() * 500, 0.06, { type: 'sine', vol: 0.05, slide: 1.8 }); },
   intro() { tone(196, 0.18, { type: 'square', vol: 0.06 }); tone(392, 0.3, { type: 'triangle', vol: 0.12, delay: 0.12 }); tone(784, 0.4, { type: 'triangle', vol: 0.08, delay: 0.24 }); },
-  fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.38, { type: 'triangle', vol: 0.14, delay: 0.9 + i * 0.14 })); },
+  fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.38, { type: 'triangle', vol: 0.14, delay: 2.3 + i * 0.14 })); },
 };
 document.addEventListener('pointerdown', () => audio(), { once: true });
 
@@ -419,13 +424,27 @@ function topbar({ timer = true } = {}) {
 }
 
 function doneList() {
-  const relevant = S.players.filter((p) => S.phase !== 'vote' || true);
-  return `<ul class="donelist" id="donelist">${relevant.map((p) =>
-    `<li class="${p.done ? 'done' : ''}" style="--c:${esc(p.color)}">${av(p)}${esc(p.name)}</li>`).join('')}</ul>`;
+  return `<ul class="donelist" id="donelist">${S.players.map((p) =>
+    `<li class="${p.done ? 'done' : ''}" style="--c:${esc(p.color)}"><button data-poke="${esc(p.id)}" ${canPoke(p) ? '' : 'disabled'}>${av(p)}${esc(p.name)}</button></li>`).join('')}</ul>`;
+}
+// Wer selbst fertig ist, darf Trödler anstupsen
+const canPoke = (p) => S.you.role === 'player' && !!me()?.done && !p.done && p.id !== S.you.id;
+function poked(name) {
+  toast(`${name} stupst dich an. Beeil dich!`);
+  sfx.poke(); vibrate([60, 60, 60]);
+  if (!reduceMotion) $('.screen')?.animate([{ transform: 'none' }, { transform: 'translateX(-9px) rotate(-.6deg)' }, { transform: 'translateX(8px) rotate(.5deg)' }, { transform: 'translateX(-5px)' }, { transform: 'none' }], { duration: 380 });
+}
+
+// Täter raten: nur das Opfer sieht das, solange der eigene Beitrag dran ist oder abgestimmt wird
+function suspectHTML() {
+  const s = S.suspect;
+  if (!s) return '';
+  return `<section class="suspect" id="suspect"><p><b>Wer hat dir das angetan?</b> Richtig getippt gibt ${s.points} Punkte.</p>
+    <div class="sus-list">${s.options.map((p) => `<button data-sus="${esc(p.id)}" aria-pressed="${s.picked === p.id}">${av(p)}${esc(p.name)}</button>`).join('')}</div></section>`;
 }
 
 function waitHTML(emoji, title, text) {
-  return `<div class="wait"><div class="big">${emoji}</div><h1>${title}</h1>${text ? `<p class="lead">${text}</p>` : ''}${doneList()}</div>${hostSkip()}`;
+  return `<div class="wait"><div class="big">${emoji}</div><h1>${title}</h1>${text ? `<p class="lead">${text}</p>` : ''}${doneList()}${S.you.role === 'player' && S.players.length > 1 ? '<p class="small">Tipp auf jemanden ohne Haken, um ihn anzustupsen.</p>' : ''}</div>${hostSkip()}`;
 }
 // Host kann weitermachen, ohne auf Nachzügler zu warten
 function hostSkip() {
@@ -444,7 +463,11 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
       <span class="word">Ruf</span><span class="word two">Ruiniert</span>
       <span class="tag">3–8 Leute</span>
     </div>
-    <p class="lead">Ihr antwortet ehrlich. Die anderen verpassen euren Antworten einen neuen Zusammenhang. Dann stimmt ihr ab, wer am peinlichsten dasteht.</p>
+    <section class="demo" aria-label="Beispiel">
+      <div class="demo-top" id="demo"></div>
+      <p class="demo-answer">„Hat nur einmal nicht funktioniert.“</p>
+    </section>
+    <p class="lead">Du antwortest ehrlich. Jemand anderes erfindet, worum es ging. Dann stimmt ihr ab, wer am peinlichsten dasteht.</p>
     <form class="body" id="homeform" autocomplete="off">
       <div class="field"><label for="name">Dein Name</label>
         <input class="input" id="name" maxlength="16" value="${esc(name)}" placeholder="z. B. Amelie" enterkeyhint="go" required></div>
@@ -467,6 +490,7 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
     <p class="version">Version ${APP_VERSION}</p>
   </div>`;
 
+  playDemo();
   const form = $('#homeform');
   const getName = () => {
     const n = $('#name').value.trim();
@@ -498,6 +522,19 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
   $('#code')?.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
   $('#code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); joinWith(e.target.value); } });
   $('[data-act="other"]')?.addEventListener('click', () => { history.replaceState(null, '', '/'); renderHome(''); });
+}
+
+// Beispiel auf der Startseite: dieselbe Antwort, immer neuer Zusammenhang
+const DEMO = [['classifieds', '🏷️', 'Ramschmarkt', 'Fallschirm, kaum benutzt'], ['job', '💼', 'KarriereKontakt', 'Bademeister'], ['checkin', '📍', 'Hingegangen', 'Achterbahn Marke Eigenbau'], ['news', '📰', 'Eilmeldung24', 'Zoo testet neue Löwentür']];
+let demoTimer = null;
+function playDemo(i = 0) {
+  clearTimeout(demoTimer);
+  const box = $('#demo');
+  if (!box) return;
+  const [pf, icon, name, twist] = DEMO[i % DEMO.length];
+  box.style.setProperty('--pc', PF_COLOR[pf]);
+  box.innerHTML = `<span class="demo-pf">${icon} ${name}</span><b>${twist}</b>`;
+  if (!reduceMotion) demoTimer = setTimeout(() => playDemo(i + 1), 3000);
 }
 
 // ---------- Screens ----------
@@ -622,11 +659,13 @@ const screens = {
         <li><b>Verdrehen.</b> Du bekommst die Antwort von jemand anderem – ohne die Frage – und gibst ihr einen fiesen Zusammenhang.</li>
         <li><b>Abstimmen.</b> Alle Beiträge werden enthüllt. Wer steht am schlimmsten da?</li>
         <li><b>Punkte.</b> 100 pro Stimme fürs Verdrehen, 20 Mitleidspunkte fürs Opfer, 150 für den Best Burn. Im Finale zählt alles doppelt.</li>
+        <li><b>Täter raten.</b> Ab vier Leuten tippst du, wer deine Antwort verdreht hat. Richtig gibt 50 Punkte.</li>
+        <li><b>Joker.</b> Einmal pro Spiel setzt du ihn auf deine Verdrehung: doppelte Punkte, aber ohne eine Stimme verlierst du 100.</li>
       </ol></details>
+      ${host ? '<button class="btn ghost danger" data-act="close">Raum schließen</button>' : ''}
       <p class="version">Version ${APP_VERSION}</p>
       ${host ? `<div class="actions">
         <button class="btn" data-act="start" id="startbtn" ${missing ? 'disabled' : ''}>${missing ? `Noch ${missing} Spieler fehlen` : 'Spiel starten'}</button>
-        <button class="btn ghost danger" data-act="close">Raum schließen</button>
       </div>` : `<div class="actions"><button class="btn ghost" data-act="leave">Raum verlassen</button></div>`}
     </div>`;
   },
@@ -680,10 +719,9 @@ const screens = {
       <div class="field"><label for="txt">${esc(pf.twistLabel)}</label>
         <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
         <span class="count" id="cnt">0/${t.max}</span></div>
+      ${t.joker ? `<button class="joker" id="joker" data-act="joker" aria-pressed="${t.joker.on}"><span class="jk">🃏</span><span><b>Joker setzen</b><small>Doppelte Punkte. Ohne Stimme verlierst du ${t.joker.loss}. Einmal pro Spiel.</small></span></button>` : ''}
       <p class="small">So sieht es nachher aus:</p>
       <div id="preview" class="compact">${postHTML(preview, { placeholder: pf.twistPlaceholder })}</div>
-        <input class="input" id="txt" maxlength="${t.max}" placeholder="${esc(pf.twistPlaceholder)}" enterkeyhint="send" autocomplete="off">
-        <span class="count" id="cnt">0/${t.max}</span></div>
       <div class="actions"><button class="btn pink" data-act="submit">Verdrehen</button></div>
     </div>`;
   },
@@ -706,7 +744,7 @@ const screens = {
         <div class="stage-b">${postHTML(p)}</div>
         <div class="reactions" aria-hidden="true"></div>
       </div>
-      ${S.you.role === 'tv' ? '' : `<div class="rx-bar" role="group" aria-label="Reagieren">${S.reactions.map((e) => `<button data-rx="${e}" aria-label="Reaktion ${e}">${e}</button>`).join('')}</div>`}
+      ${S.you.role === 'tv' ? '' : S.suspect?.itemId === p.id ? suspectHTML() : `<div class="rx-bar" role="group" aria-label="Reagieren">${S.reactions.map((e) => `<button data-rx="${e}" aria-label="Reaktion ${e}">${e}</button>`).join('')}</div>`}
       ${host ? `<div class="actions"><div class="host-bar">
         ${p.censored ? '' : `<button class="btn ghost" data-act="censor" data-id="${esc(p.id)}">Zensieren</button>`}
         <button class="btn" data-act="next">${S.revealIndex + 1 >= S.total ? 'Zur Abstimmung' : 'Nächster Beitrag'}</button>
@@ -724,8 +762,9 @@ const screens = {
       <div class="prompt-card"><h1>${voted ? 'Stimme abgegeben' : 'Wer steht am schlimmsten da?'}</h1>
         <p class="lead">${voted ? 'Warte auf die anderen.' : canAny ? `Tipp auf den Beitrag, der am meisten wehtut.${isAud ? ' Das Publikum zählt gemeinsam als eine Stimme.' : ''}` : isTv ? 'Stimmt jetzt auf euren Handys ab.' : 'Diesmal darfst du nicht abstimmen.'}</p></div>
       ${doneList()}
+      ${suspectHTML()}
       <div class="vote-list ${voted ? 'voted' : ''}">
-        ${S.posts.map((p) => {
+        ${(isTv ? S.posts : [...S.posts].sort((a, b) => b.canVote - a.canVote)).map((p) => {
           const chosen = S.myVote === p.id;
           const blocked = !p.canVote;
           return `<button class="vote-item ${chosen ? 'chosen' : ''} ${blocked ? 'blocked' : ''}" data-vote="${esc(p.id)}" ${blocked || voted ? 'disabled' : ''}>
@@ -741,32 +780,46 @@ const screens = {
 
   results() {
     const host = S.you.isHost;
-    const players = [...S.players].sort((a, b) => b.score - a.score);
+    const tv = S.you.role === 'tv';
+    const players = [...S.players].sort((x, y) => y.score - x.score);
     const max = Math.max(1, ...players.map((p) => p.score));
-    const mult = S.multiplier;
+    const old = (p) => S.scoreBefore?.[p.id] ?? p.score;
+    const oldRank = [...S.players].sort((x, y) => old(y) - old(x)).map((p) => p.id);
+    const burns = S.posts.filter((p) => p.burn);
+    const rest = S.posts.filter((p) => !p.burn);
+    const pts = (n) => `${n < 0 ? '−' : '+'}${Math.abs(n)}`;
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const voters = (p) => `<div class="voters">${p.voters.length || p.audienceVotes
+      ? `${p.voters.map((v, j) => `<span class="vt" style="--j:${j}">${av(v)}</span>`).join('')}<span>${count(p.voters.length, 'Stimme', 'Stimmen')}${p.audienceVotes ? ` und ${p.audienceVotes} aus dem Publikum` : ''}</span>` : '<span>Keine Stimmen</span>'}${p.reactions ? `<span class="rxcount">${count(p.reactions, 'Reaktion', 'Reaktionen')}</span>` : ''}</div>`;
+    const lines = (p) => `<div class="pts">
+        <div class="line culprit">${av(p.twister)}<span class="nm">${esc(p.twister.name)} <small>hat verdreht${p.joker === 'won' ? ' · 🃏 Joker verdoppelt' : p.joker === 'lost' ? ' · 🃏 Joker verspielt' : ''}</small></span><b class="${p.twisterPts < 0 ? 'neg' : ''}">${pts(p.twisterPts)}</b></div>
+        <div class="line">${av(p.victim)}<span class="nm">${esc(p.victim.name)} <small>Mitleidspunkte</small></span><b>+${p.victimPts}</b></div>
+        ${p.suspectName ? `<div class="line">${p.caught ? '🕵️' : '🙈'}<span class="nm"><small>${p.caught ? `${esc(p.victim.name)} hat den Täter erkannt` : `${esc(p.victim.name)} hatte ${esc(p.suspectName)} in Verdacht`}</small></span><b>+${p.spyPts}</b></div>` : ''}
+      </div>`;
+    const question = (p) => (p.prompt ? `<p class="q">Die Frage war: <b>${esc(p.prompt)}</b></p>` : '');
+    const fav = (p) => (p.audienceFavorite ? '<div class="badges"><span class="badge aud">Liebling des Publikums</span></div>' : '');
     return `${topbar({ timer: false })}<div class="body">
-      <div class="prompt-card"><h1>${S.round === S.totalRounds ? 'Finale ausgewertet' : `Runde ${S.round} ausgewertet`}</h1>
-        ${mult > 1 ? '<p class="lead">Alle Punkte zählen doppelt.</p>' : ''}</div>
-      <div class="res-list">${S.posts.map((p, i) => `
-        <section class="res" style="--i:${i}">
-          ${p.burn || p.audienceFavorite ? `<div class="badges">${p.burn ? '<span class="badge burn">🔥 Best Burn</span>' : ''}${p.audienceFavorite ? '<span class="badge aud">Liebling des Publikums</span>' : ''}</div>` : ''}
-          ${postHTML(p, { mini: true })}
-          ${p.prompt ? `<p class="q">Die Frage war: <b>${esc(p.prompt)}</b></p>` : ''}
-          <div class="pts">
-            <div class="line">${av(p.twister)}<span class="nm">${esc(p.twister.name)} <small>hat verdreht</small></span><b>+${p.twisterPts}</b></div>
-            <div class="line">${av(p.victim)}<span class="nm">${esc(p.victim.name)} <small>Mitleidspunkte</small></span><b>+${p.victimPts}</b></div>
-          </div>
-          <div class="voters">${p.voters.length || p.audienceVotes ? `${p.voters.map((v) => av(v)).join('')} ${p.audienceVotes ? `+ ${p.audienceVotes} aus dem Publikum` : ''}` : 'Keine Stimmen'}${p.reactions ? `<span class="rxcount">${p.reactions} Reaktionen</span>` : ''}</div>
-          ${p.burn && S.you.role !== 'tv' ? `<button class="mini-btn ghosty" data-hl-round="${S.round}" data-hl-twist="${esc(p.twist || '')}">🖼️ Als Bild speichern</button>` : ''}
-        </section>`).join('')}
-      </div>
+      <div class="prompt-card"><h1>${burns.length ? (S.round === S.totalRounds ? 'Der letzte Best Burn' : `Best Burn in Runde ${S.round}`) : 'Niemand hat eine Stimme bekommen'}</h1>
+        ${S.multiplier > 1 ? '<p class="lead">Finale: Alle Punkte zählen doppelt.</p>' : ''}</div>
+      ${burns.length ? `<div class="res-list">${burns.map((p) => `
+        <section class="res hero" style="--n:${p.voters.length}">
+          ${fav(p)}
+          <div class="hero-post">${postHTML(p, { mini: true })}<span class="burn-stamp">🔥 Best Burn</span></div>
+          ${voters(p)}
+          ${lines(p)}
+          ${question(p)}
+          ${tv ? '' : `<button class="mini-btn ghosty" data-hl-round="${S.round}" data-hl-twist="${esc(p.twist || '')}">🖼️ Als Bild speichern</button>`}
+        </section>`).join('')}</div>` : ''}
       <h2>Punktestand</h2>
-      <div class="board" id="board">${players.map((p) => {
-        const before = S.scoreBefore?.[p.id] ?? p.score;
-        const gain = p.score - before;
-        return `<div class="brow" style="--c:${esc(p.color)};--from:${Math.max(4, before / max * 100)}%;--to:${Math.max(4, p.score / max * 100)}%">
-          ${av(p)}<div class="track"><div class="fill"></div><div class="lbl"><span>${esc(p.name)}</span><span>${p.score}${gain ? ` <span class="gain">+${gain}</span>` : ''}</span></div></div></div>`;
+      <div class="board" id="board">${players.map((p, i) => {
+        const gain = p.score - old(p);
+        const up = oldRank.indexOf(p.id) - i;
+        return `<div class="brow ${p.id === S.you.id ? 'me' : ''}" style="--c:${esc(p.color)};--off:${S.round > 1 ? up : 0};--from:${Math.max(4, old(p) / max * 100)}%;--to:${Math.max(4, p.score / max * 100)}%">
+          ${av(p)}<div class="track"><div class="fill"></div><div class="lbl"><span>${esc(p.name)}${up > 0 && S.round > 1 ? ' <span class="up">▲</span>' : ''}</span><span><span class="sc" data-from="${old(p)}" data-to="${p.score}">${p.score}</span>${gain ? ` <span class="gain">${pts(gain)}</span>` : ''}</span></div></div></div>`;
       }).join('')}</div>
+      ${rest.length ? `<h2>Die anderen Beiträge</h2>
+      <div class="res-more">${rest.map((p) => `<details class="more" ${tv ? 'open' : ''}><summary>${av(p.twister)}<span class="mt">${p.censored ? 'Vom Host zensiert' : esc(p.twist)}<small>${esc(p.twister.name)} über ${esc(p.victim.name)}${p.joker === 'lost' ? ', Joker verspielt' : ''}${p.caught ? ', erkannt' : ''}</small></span><b class="${p.twisterPts < 0 ? 'neg' : ''}">${pts(p.twisterPts)}</b></summary>
+        <div class="res">${fav(p)}${postHTML(p, { mini: true })}${question(p)}${lines(p)}${voters(p)}</div></details>`).join('')}</div>` : ''}
       ${host ? `<div class="actions"><button class="btn" data-act="next">${S.isLastRound ? 'Endstand zeigen' : S.round + 1 === S.totalRounds ? 'Zum Finale' : 'Nächste Runde'}</button></div>`
         : `<p class="small">${esc(S.hostName || 'Der Host')} startet die nächste Runde.</p>`}
     </div>`;
@@ -775,25 +828,25 @@ const screens = {
   end() {
     const r = S.ranking;
     const host = S.you.isHost;
-    const pod = (p, place) => p ? `<div class="pod p${place}" style="--c:${esc(p.color)}">
+    // Erst Platz 3, dann 2, dann der Sieger
+    const pod = (p, place) => p ? `<div class="pod p${place}" style="--c:${esc(p.color)};--d:${place === 1 ? 2100 : place === 2 ? 1200 : 400}ms">
       <span class="av">${avInner(p)}</span><span class="nm">${esc(p.name)}</span>
-      <div class="block" style="--d:${place === 1 ? 900 : place === 2 ? 500 : 200}ms"><span class="place">${place}</span><small>${p.score}</small></div></div>` : '<div></div>';
+      <div class="block"><span class="place">${place}</span><small>${p.score}</small></div></div>` : '<div></div>';
     const winner = r[0];
     return `${topbar({ timer: false })}<div class="body">
-      <div class="prompt-card"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
+      <div class="prompt-card winner"><h1>${winner ? `${esc(winner.name)} hat das Internet überlebt.` : 'Spiel vorbei'}</h1>
         <p class="winner-line">Alle anderen haben jetzt einen Ruf zu reparieren.</p></div>
       <div class="podium">${pod(r[1], 2)}${pod(r[0], 1)}${pod(r[2], 3)}</div>
+      <section class="titles"><h2>Dafür seid ihr jetzt bekannt</h2>
+        <ol>${r.map((p, i) => `<li class="${p.id === S.you.id ? 'me' : ''}" style="--c:${esc(p.color)};--i:${i}">${av(p)}<span class="tt"><span>${i + 1}. ${esc(p.name)}</span>${p.award ? `<b>${p.award.name}</b><small>${esc(p.award.text)}</small>` : ''}</span><span class="te">${p.award?.emoji || ''}</span></li>`).join('')}</ol></section>
       ${S.highlights && S.highlights.length && S.you.role !== 'tv' ? `<section class="hl">
         <h2>Highlights</h2>
         <p class="small">Die Best Burns jeder Runde als Bild zum Teilen oder Speichern.</p>
         <div class="hl-list" id="hllist">${S.highlights.map((h, i) => `<button class="hl-item" data-hl="${i}" aria-label="Highlight Runde ${h.round}"><span class="hl-ph">Bild wird erstellt …</span></button>`).join('')}</div>
         ${S.highlights.length > 1 ? '<button class="btn ghost" data-act="hl-all">Alle Bilder speichern</button>' : ''}
       </section>` : ''}
-      ${r.length > 3 ? `<ol class="rest">${r.slice(3).map((p, i) => `<li><span>${i + 4}.</span>${av(p, 'av sm')} ${esc(p.name)}<span class="sc">${p.score}</span></li>`).join('')}</ol>` : ''}
-      <div class="actions">
-        ${host ? '<button class="btn" data-act="again">Noch ein Spiel</button><p class="small" style="text-align:center">Die anderen bekommen einen Button und entscheiden selbst, ob sie mitspielen.</p><button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">Startet ${esc(S.hostName || 'der Host')} ein neues Spiel, bekommst du hier einen Button zum Mitspielen.</p>
-        <button class="btn ghost" data-act="leave">Raum verlassen</button>`}
-      </div>
+      ${host ? '<button class="btn ghost danger" data-act="close">Raum schließen</button>' : `<p class="small" style="text-align:center">Startet ${esc(S.hostName || 'der Host')} ein neues Spiel, bekommst du hier einen Button zum Mitspielen.</p>`}
+      <div class="actions">${host ? '<button class="btn" data-act="again">Noch ein Spiel</button>' : '<button class="btn ghost" data-act="leave">Raum verlassen</button>'}</div>
     </div>`;
   },
 };
@@ -942,8 +995,10 @@ function live() {
   }
   const dl = $('#donelist');
   if (dl) {
-    S.players.forEach((p, i) => { const li = dl.children[i]; if (li) li.classList.toggle('done', p.done); });
+    S.players.forEach((p, i) => { const li = dl.children[i]; if (li) { li.classList.toggle('done', p.done); const b = $('[data-poke]', li); if (b) b.disabled = !canPoke(p); } });
   }
+  $$('[data-sus]').forEach((x) => x.setAttribute('aria-pressed', S.suspect?.picked === x.dataset.sus));
+  $('#joker')?.setAttribute('aria-pressed', !!S.task?.joker?.on);
   tick();
 }
 
@@ -1067,6 +1122,8 @@ function bind() {
     const h = (S.highlights || []).find((x) => String(x.round) === b.dataset.hlRound && (x.twist || '') === b.dataset.hlTwist);
     if (h) saveHighlight(h); else toast('Das Bild ist gleich fertig.');
   }));
+  $$('[data-poke]').forEach((b) => b.addEventListener('click', () => { vibrate(10); sfx.pop(); send({ t: 'poke', playerId: b.dataset.poke }); toast('Angestupst'); }));
+  $$('[data-sus]').forEach((b) => b.addEventListener('click', () => { vibrate(15); sfx.stamp(); send({ t: 'suspect', playerId: b.dataset.sus }); }));
   $$('[data-rx]').forEach((b) => b.addEventListener('click', () => {
     const e = b.dataset.rx;
     vibrate(6); sfx.pop();
@@ -1212,6 +1269,12 @@ async function act(name, el) {
       send({ t: 'settings', patch: { resetSeen: true } });
       toast('Alle Fragen sind wieder im Spiel.');
       break;
+    case 'joker': {
+      const on = el.getAttribute('aria-pressed') !== 'true';
+      vibrate(on ? [20, 30, 40] : 10); if (on) sfx.stamp(); else sfx.pop();
+      send({ t: 'joker', on, expect: expect() });
+      break;
+    }
     case 'swap': vibrate(10); send({ t: 'swap', expect: expect() }); break;
     case 'close':
       // Zweimal tippen, damit niemand aus Versehen alle rauswirft
@@ -1238,13 +1301,49 @@ async function act(name, el) {
 
 // Effekte nach dem Neuaufbau
 function after() {
-  if (S.phase !== 'reveal') document.body.classList.remove('stage-dark');
+  if (S.phase !== 'reveal') { document.body.classList.remove('stage-dark'); $('#rxlayer')?.replaceChildren(); }
   roundIntro();
   if (S.phase === 'lobby') drawQR();
   if (S.phase === 'reveal') playReveal();
-  if (S.phase === 'results') requestAnimationFrame(() => requestAnimationFrame(() => $('#board')?.classList.add('go')));
-  if (S.phase === 'end') { confetti(); sfx.fanfare(); drawHighlightThumbs(); }
+  if (S.phase === 'results') playResults();
+  if (S.phase === 'end') { confetti(); if (!reduceMotion) sfx.drum(2.1); sfx.fanfare(); drawHighlightThumbs(); }
   if (S.phase === 'answer' && S.task && !S.task.done && S.task.type === 'answer') setTimeout(() => $('#txt')?.focus({ preventScroll: true }), 350);
+}
+
+// Auszählung: Stimmen fallen einzeln, dann der Stempel, dann der Täter. Zeiten passen zu .res.hero im CSS.
+async function playResults() {
+  const board = $('#board');
+  const hero = $('.res.hero');
+  if (!reduceMotion) $$('.sc', board).forEach((x) => { x.textContent = x.dataset.from; });
+  const go = () => {
+    board.classList.add('go');
+    if (!reduceMotion) $$('.sc', board).forEach((x) => countScore(x));
+  };
+  // Der Punktestand läuft erst los, wenn man ihn sieht
+  const start = () => {
+    if (!board.isConnected) return;
+    if (!('IntersectionObserver' in window) || S.you.role === 'tv') return go();
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); go(); } }, { threshold: 0.4 });
+    io.observe(board);
+  };
+  if (!hero || reduceMotion) return start();
+  const n = $$('.vt', hero).length;
+  await wait(500);
+  for (let i = 0; i < n; i++) { if (!hero.isConnected) return; sfx.drop(i); await wait(220); }
+  await wait(250); if (!hero.isConnected) return;
+  sfx.slam(); vibrate([30, 30, 60]);
+  await wait(500); if (!hero.isConnected) return;
+  sfx.notif();
+  start();
+}
+function countScore(el) {
+  const a = +el.dataset.from, b = +el.dataset.to, t0 = performance.now() + 350;
+  const step = (t) => {
+    const k = Math.max(0, Math.min(1, (t - t0) / 1000));
+    el.textContent = Math.round(a + (b - a) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function drawQR() {
@@ -1346,7 +1445,7 @@ async function playReveal() {
 
 // Eine Live-Reaktion steigt am rechten Rand hoch
 function floatReaction(emoji, color, mine = false) {
-  if (!S || reduceMotion) return;
+  if (!S || S.phase !== 'reveal' || reduceMotion) return;
   let layer = $('#rxlayer');
   if (!layer) { layer = document.createElement('div'); layer.id = 'rxlayer'; document.body.appendChild(layer); }
   if (layer.childElementCount > 40) return;
@@ -1371,9 +1470,9 @@ function burstReactions(box) {
       if (!box.isConnected) return;
       const r = document.createElement('span');
       r.textContent = set[Math.floor(Math.random() * set.length)];
-      r.style.left = `${8 + Math.random() * 84}%`;
+      r.style.left = `${i % 2 ? -3 + Math.random() * 9 : 85 + Math.random() * 9}%`;
       box.appendChild(r);
-      const drift = (Math.random() - 0.5) * 80;
+      const drift = (Math.random() - 0.5) * 24;
       r.animate([
         { transform: 'translate(0, 0) scale(.4)', opacity: 0 },
         { transform: `translate(${drift * 0.3}px, -60px) scale(1.15)`, opacity: 1, offset: 0.2 },
@@ -1684,7 +1783,7 @@ function confetti() {
     r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
     w: 6 + Math.random() * 6, h: 10 + Math.random() * 8, c: colors[Math.floor(Math.random() * colors.length)],
   }));
-  const start = performance.now();
+  const start = performance.now() + 2300;
   const frame = (now) => {
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     for (const b of bits) {
@@ -1694,7 +1793,7 @@ function confetti() {
     if (now - start < 4500 && S?.phase === 'end') requestAnimationFrame(frame);
     else ctx.clearRect(0, 0, innerWidth, innerHeight);
   };
-  setTimeout(() => requestAnimationFrame(frame), 1100);
+  setTimeout(() => requestAnimationFrame(frame), 2300);
 }
 
 // ---------- Start ----------

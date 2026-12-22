@@ -291,6 +291,88 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.equal(g.players.length, 3);
   console.log('✓ Kurz weg: Host und Platz bleiben 3 Min., Ersteller bekommt Host zurück');
 }
+// Joker, Täter raten, Anstupsen, Titel
+{
+  const setup = (joker) => {
+    const { g, until } = makeGame(31);
+    const ids = ['a', 'b', 'c', 'd'];
+    ids.forEach((id) => g.join(id, id));
+    g.start('a');
+    const answers = () => ids.forEach((id) => g.submit(id, `Antwort ${id}`));
+    answers();
+    until('twist');
+    const it = g.items[0];
+    if (joker) g.setJoker(it.twisterId, true, { phase: 'twist', round: g.round });
+    return { g, ids, it, until };
+  };
+  // gewonnen: alle, die dürfen, stimmen für den Joker-Beitrag
+  {
+    const { g, ids, it } = setup(true);
+    assert.equal(g.viewFor(it.twisterId).task.joker.on, true);
+    assert.equal(g.canPoke(it.twisterId, it.victimId), false, 'wer selbst nicht fertig ist, stupst nicht');
+    g.submit(it.twisterId, 'fies');
+    assert.equal(g.canPoke(it.twisterId, it.victimId), true);
+    assert.equal(g.canPoke(it.victimId, it.twisterId), false);
+    ids.filter((id) => id !== it.twisterId).forEach((id) => g.submit(id, 'fies'));
+    assert.equal(g.phase, 'reveal');
+    // erst raten, wenn der eigene Beitrag aufgedeckt ist
+    const last = g.items[3].victimId;
+    assert.equal(g.viewFor(last).suspect, undefined);
+    g.suspect(last, 'a');
+    assert.equal(g.items[3].suspectId, undefined);
+    while (g.phase === 'reveal') g.next('a');
+    assert.ok(!JSON.stringify(g.viewFor(it.victimId)).includes('twisterId'), 'Täter darf nicht verraten werden');
+    g.suspect(it.victimId, it.victimId);
+    assert.equal(it.suspectId, undefined, 'nicht sich selbst');
+    g.suspect(it.victimId, it.twisterId);
+    ids.forEach((id) => g.vote(id, (g.canVote(id, it) ? it : g.items.find((x) => g.canVote(id, x))).id));
+    assert.equal(g.phase, 'results');
+    const r = g.results.find((x) => x.id === it.id);
+    assert.equal(r.joker, 'won');
+    assert.equal(r.twisterPts, (2 * 100 + 150) * 2);
+    assert.equal(r.spyPts, 50);
+    assert.ok(g.player(it.victimId).score >= 2 * 20 + 50);
+    // Neustart: Joker bleibt verbraucht, Zähler bleiben
+    const saved = JSON.parse(JSON.stringify(g.toJSON()));
+    const h = Game.fromJSON(saved, { schedule: () => null, cancel: () => {} });
+    assert.equal(h.canJoker(it.twisterId), false);
+    assert.deepEqual(h.stats, g.stats);
+    delete saved.stats; delete saved.jokerUsed; // Raum aus einer älteren Version
+    assert.equal(Game.fromJSON(saved, { schedule: () => null, cancel: () => {} }).awards().size, 4);
+    const aw = g.awards();
+    assert.equal(aw.size, 4, 'jeder bekommt einen Titel');
+    assert.equal(aw.get(it.twisterId).name, 'Rufmörder');
+  }
+  // verloren: Abzug, aber nie unter null
+  for (const start of [0, 250]) {
+    const { g, ids, it } = setup(true);
+    ids.forEach((id) => g.submit(id, 'fies'));
+    while (g.phase === 'reveal') g.next('a');
+    g.player(it.twisterId).score = start;
+    ids.forEach((id) => { const o = g.items.find((x) => x !== it && g.canVote(id, x)); g.vote(id, o.id); });
+    const r = g.results.find((x) => x.id === it.id);
+    assert.equal(r.joker, 'lost');
+    assert.equal(r.twisterPts, start ? -100 : -0);
+    assert.ok(g.player(it.twisterId).score >= 0);
+  }
+  // zensiert: Joker bleibt erhalten; zu dritt kein Raten
+  {
+    const { g, ids, it } = setup(true);
+    ids.forEach((id) => g.submit(id, 'fies'));
+    while (g.phase === 'reveal') g.next('a');
+    g.censor('a', it.id);
+    ids.forEach((id) => { const o = g.items.find((x) => g.canVote(id, x)); if (o) g.vote(id, o.id); });
+    assert.equal(g.canJoker(it.twisterId), true);
+    const t = makeGame(5).g;
+    ['a', 'b', 'c'].forEach((id) => t.join(id, id));
+    t.start('a');
+    ['a', 'b', 'c'].forEach((id) => t.submit(id, 'x y'));
+    ['a', 'b', 'c'].forEach((id) => t.submit(id, 'z'));
+    while (t.phase === 'reveal') t.next('a');
+    assert.equal(t.viewFor('a').suspect, undefined);
+  }
+  console.log('✓ Joker, Täter raten, Anstupsen und Titel');
+}
 // Versionen von Server und Handy-App müssen gleich sein
 {
   const { VERSION } = await import('../src/version.js');

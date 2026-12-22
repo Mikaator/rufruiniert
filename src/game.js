@@ -32,6 +32,20 @@ export const TEXT_LENGTHS = {
   lang: { name: 'Lang', answer: 400, twist: 2.5 },
 };
 export const MAX_SWAPS = 3; // Frage wechseln pro Runde
+// Täter raten: erst ab vier Leuten, zu dritt ließe es sich immer ausrechnen
+export const SUSPECT_MIN_PLAYERS = 4;
+export const SUSPECT_POINTS = 50;
+export const JOKER_LOSS = 100;
+// Titel am Ende: der Reihe nach vergeben, jeder bekommt höchstens einen
+const AWARDS = [
+  { stat: 'hits', emoji: '😈', name: 'Rufmörder', text: (n) => (n === 1 ? '1 Stimme für die eigenen Verdrehungen' : `${n} Stimmen für die eigenen Verdrehungen`) },
+  { stat: 'hurt', emoji: '🎯', name: 'Lieblingsopfer', text: (n) => (n === 1 ? '1 Stimme abbekommen' : `${n} Stimmen abbekommen`) },
+  { stat: 'spy', emoji: '🕵️', name: 'Spürnase', text: (n) => `${n}-mal den Täter erkannt` },
+  { stat: 'joker', emoji: '🃏', name: 'Zocker', text: () => 'Joker gesetzt und gewonnen' },
+  { stat: 'laughs', emoji: '📣', name: 'Stimmungskanone', text: (n) => (n === 1 ? '1 Reaktion ausgelöst' : `${n} Reaktionen ausgelöst`) },
+  { stat: 'late', emoji: '🐌', name: 'Schnarchnase', text: (n) => `${n}-mal nicht fertig geworden` },
+  { stat: 'flops', emoji: '🦗', name: 'Grillenzirpen', text: (n) => (n === 1 ? '1 Verdrehung ohne eine Stimme' : `${n} Verdrehungen ohne eine Stimme`) },
+];
 // So lange darf jemand weg sein (Handy gesperrt, App gewechselt), ohne Platz oder Host-Rolle zu verlieren
 export const RECONNECT_GRACE_MS = 3 * 60 * 1000;
 
@@ -88,6 +102,8 @@ export class Game {
     this.items = [];
     this.usedPhotos = new Set();
     this.highlights = [];
+    this.stats = {};      // zählt für die Titel am Ende mit
+    this.jokerUsed = [];  // wer den Joker in dieser Partie schon gesetzt hat
     this.deadline = null;
     this.revealIndex = -1;
     this.results = null;
@@ -142,6 +158,8 @@ export class Game {
       custom: this.custom,
       invited: [...this.invited.values()],
       highlights: this.highlights,
+      stats: this.stats,
+      jokerUsed: this.jokerUsed,
       usedPhotos: [...this.usedPhotos],
       deadline: this.deadline,
       revealIndex: this.revealIndex,
@@ -168,6 +186,8 @@ export class Game {
     g.custom = d.custom || [];
     g.invited = new Map((d.invited || []).map((p) => [p.id, p]));
     g.highlights = d.highlights || [];
+    g.stats = d.stats || {};
+    g.jokerUsed = d.jokerUsed || [];
     g.usedPhotos = new Set(d.usedPhotos || []);
     g.deadline = d.deadline;
     g.revealIndex = d.revealIndex;
@@ -646,7 +666,9 @@ export class Game {
 
   toReveal() {
     for (const item of this.items) {
+      if (item.autoFilled) this.count(item.victimId, 'late');
       if (!item.twist) {
+        if (!item.twistDraft) this.count(item.twisterId, 'late');
         item.twist = item.twistDraft || pick(FALLBACK.twists[item.platform], this.rand);
         item.autoFilled = !item.twistDraft;
       }
@@ -673,6 +695,62 @@ export class Game {
     item.votes = [];
     item.audienceVotes = [];
     if (this.phase === 'vote') this.checkVotesDone();
+  }
+
+  count(id, stat, n = 1) {
+    const s = this.stats[id] || (this.stats[id] = {});
+    s[stat] = (s[stat] || 0) + n;
+  }
+
+  // ---------- Joker ----------
+  // Einmal pro Partie: doppelte Punkte für die eigene Verdrehung, ohne Stimme gibt es Abzug.
+  canJoker(id) { return !this.isFinal && !this.jokerUsed.includes(id); }
+
+  setJoker(id, on, expect) {
+    if (this.phase !== 'twist' || !this.isCurrent(expect)) return;
+    const item = this.items.find((x) => x.twisterId === id);
+    if (!item || item.twist || !this.canJoker(id)) return;
+    item.joker = !!on;
+  }
+
+  // ---------- Täter raten ----------
+  // Das Opfer tippt, wer die eigene Antwort verdreht hat – ab dem Aufdecken bis zum Ende der Abstimmung.
+  suspectItem(id) {
+    if (this.players.length < SUSPECT_MIN_PLAYERS) return null;
+    if (this.phase !== 'reveal' && this.phase !== 'vote') return null;
+    const i = this.items.findIndex((x) => x.victimId === id);
+    if (i < 0 || this.items[i].censored) return null;
+    return this.phase === 'vote' || i <= this.revealIndex ? this.items[i] : null;
+  }
+
+  suspect(id, playerId) {
+    const item = this.suspectItem(id);
+    if (!item || playerId === id || !this.player(playerId)) return;
+    item.suspectId = playerId;
+  }
+
+  // Wer selbst fertig ist, darf Trödler anstupsen
+  canPoke(id, targetId) {
+    const from = this.player(id), to = this.player(targetId);
+    if (!from || !to || id === targetId || !['answer', 'twist', 'vote'].includes(this.phase)) return false;
+    return this.doneFor(from) && !this.doneFor(to);
+  }
+
+  awards() {
+    const free = new Set(this.players.map((p) => p.id));
+    const out = new Map();
+    for (const a of AWARDS) {
+      let best = null;
+      for (const id of free) {
+        const n = this.stats[id]?.[a.stat] || 0;
+        if (n > 0 && (!best || n > best.n)) best = { id, n };
+      }
+      if (!best) continue;
+      free.delete(best.id);
+      out.set(best.id, { emoji: a.emoji, name: a.name, text: a.text(best.n) });
+    }
+    for (const id of free) out.set(id, { emoji: '😇', name: 'Saubere Weste', text: 'Nichts Auffälliges gefunden' });
+    return out;
   }
 
   // ---------- Abstimmung ----------
@@ -741,11 +819,28 @@ export class Game {
     this.results = this.items.map((x) => {
       const v = total(x);
       const burn = best > 0 && v === best;
-      const twisterPts = (v * 100 + (burn ? 150 : 0)) * mult;
+      const twister = this.player(x.twisterId), victim = this.player(x.victimId);
+      let twisterPts = (v * 100 + (burn ? 150 : 0)) * mult;
       const victimPts = v * 20 * mult;
-      this.player(x.twisterId).score += twisterPts;
-      this.player(x.victimId).score += victimPts;
-      return { id: x.id, votes: v, burn, twisterPts, victimPts, audienceFavorite: this.audienceFavorite.includes(x.id) };
+      // Ein zensierter Beitrag verbraucht den Joker nicht
+      let joker = null;
+      if (x.joker && !x.censored) {
+        joker = v > 0 ? 'won' : 'lost';
+        twisterPts = v > 0 ? twisterPts * 2 : -Math.min(JOKER_LOSS, before[twister.id]); // nie unter null
+        this.jokerUsed.push(twister.id);
+        if (v > 0) this.count(twister.id, 'joker');
+      }
+      const guessed = x.censored ? null : this.player(x.suspectId) || null;
+      const caught = !!guessed && guessed.id === x.twisterId;
+      const spyPts = caught ? SUSPECT_POINTS * mult : 0;
+      twister.score += twisterPts;
+      victim.score += victimPts + spyPts;
+      if (!x.censored) {
+        if (v) { this.count(twister.id, 'hits', v); this.count(victim.id, 'hurt', v); } else this.count(twister.id, 'flops');
+        if (x.reactions) this.count(twister.id, 'laughs', x.reactions);
+        if (caught) this.count(victim.id, 'spy');
+      }
+      return { id: x.id, votes: v, burn, twisterPts, victimPts, joker, caught, spyPts, suspectName: guessed?.name || null, audienceFavorite: this.audienceFavorite.includes(x.id) };
     });
     this.scoreBefore = before;
     // Best Burns für die Highlight-Bilder am Ende merken
@@ -896,6 +991,7 @@ export class Game {
           type: 'twist', answer: it.answer, photo: it.photo, twist: it.twist, done: !!it.twist,
           victim: this.face(victim),
           stars: it.stars, max: this.twistMax(it.platform),
+          joker: this.canJoker(id) ? { on: !!it.joker, loss: JOKER_LOSS } : null,
         };
       }
     }
@@ -913,6 +1009,13 @@ export class Game {
       const voted = this.items.find((x) => x.votes.includes(id) || x.audienceVotes.includes(id));
       view.myVote = voted ? voted.id : null;
     }
+    const sus = me && this.suspectItem(id);
+    if (sus) {
+      view.suspect = {
+        itemId: sus.id, picked: sus.suspectId || null, points: SUSPECT_POINTS * (this.isFinal ? 2 : 1),
+        options: this.players.filter((p) => p.id !== id).map((p) => this.face(p)),
+      };
+    }
     if (this.phase === 'results') {
       view.multiplier = this.isFinal ? 2 : 1;
       view.posts = this.items.map((x) => ({ ...this.publicItem(x, true), ...this.results.find((r) => r.id === x.id) }))
@@ -923,8 +1026,9 @@ export class Game {
     if (this.phase === 'end' || this.phase === 'results') view.highlights = this.highlights;
     if (this.phase === 'end' && id === this.hostId) view.played = [...this.usedPrompts];
     if (this.phase === 'end') {
+      const awards = this.awards();
       view.ranking = [...this.players].sort((a, b) => b.score - a.score)
-        .map((p) => ({ ...this.face(p), score: p.score }));
+        .map((p) => ({ ...this.face(p), score: p.score, award: awards.get(p.id) }));
     }
     return view;
   }

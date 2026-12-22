@@ -11,6 +11,10 @@ Partyspiel fürs Handy für 3–8 Leute plus Publikum. Jeder beantwortet ehrlich
 - **14 Themen-Kategorien:** Peinlich, Liebe & Dating, Party & Nacht, Geheimnisse & Sünden, Über die Runde, Völlig verrückt, Alltag, Essen & Trinken, Freizeit & Urlaub, Familie & Freunde, Schule & Job – plus die 18+-Kategorien Schlafzimmer, Nach Mitternacht und Zweideutig, die der Host extra freischalten muss.
 - **Inszenierung:** Intro vor jeder Runde; beim Aufdecken kommt eine Push-Benachrichtigung, die Antwort tippt sich ein, fliegt in den Beitrag, der Zusammenhang knallt rein und Reaktionen steigen auf.
 - **Punkte:** 100 pro Stimme für den Verdreher, 20 Mitleidspunkte pro Stimme fürs Opfer und 150 Bonus für den Best Burn. Das Publikum zählt gemeinsam als eine Stimme.
+- **Joker:** Einmal pro Partie (nicht im Finale) auf die eigene Verdrehung setzen: doppelte Punkte, ohne eine Stimme 100 Abzug, aber nie unter null.
+- **Täter raten:** Ab vier Leuten tippt das Opfer, wer die eigene Antwort verdreht hat. Richtig gibt 50 Punkte (Finale 100).
+- **Anstupsen:** Wer fertig ist, kann auf Trödler tippen; deren Handy wackelt.
+- **Titel am Ende:** Rufmörder, Lieblingsopfer, Spürnase, Zocker, Stimmungskanone und mehr. Jeder bekommt einen.
 - **Nur echte Leute, kein Bot.** Zu dritt darf man auch für den Beitrag mit der eigenen Antwort stimmen, nur nie für die eigene Verdrehung.
 - **Extras:** synthetisierte Soundeffekte (abschaltbar), Bildschirm bleibt während des Spiels an, Tier per Tipp wechseln, Host kann Leute aus der Lobby entfernen, als App zum Homescreen hinzufügbar.
 - **Host-Optionen:** Zeiten pro Phase einstellbar (auch ohne Limit), familienfreundliche Fragen, längere Timer für Streams, Zensieren einzelner Beiträge, „Nicht mehr warten“ bei Nachzüglern und Raum schließen.

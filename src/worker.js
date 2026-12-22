@@ -217,6 +217,19 @@ export class Room {
           case 'swap': g.swapQuestion(id, msg.expect); break;
           case 'photo': g.pickPhoto(id, msg.index, msg.expect, !!msg.upload); break;
           case 'vote': g.vote(id, msg.itemId); break;
+          case 'joker': g.setJoker(id, msg.on, msg.expect); break;
+          case 'suspect': g.suspect(id, String(msg.playerId || '')); break;
+          case 'poke': {
+            // höchstens alle 3 Sekunden, damit es ein Stupser bleibt
+            const now = Date.now();
+            const target = String(msg.playerId || '');
+            if (now - (ws.pokeAt || 0) < 3000 || !g.canPoke(id, target)) return;
+            ws.pokeAt = now;
+            for (const [sock, sid] of this.sockets) {
+              if (sid === target) this.send(sock, { type: 'poke', name: g.player(id).name });
+            }
+            return;
+          }
           case 'next': g.next(id, msg.expect); break;
           case 'censor': g.censor(id, msg.itemId); break;
           case 'again': g.playAgain(id); if (g.phase === 'lobby') this.clearPhotos(); break;
