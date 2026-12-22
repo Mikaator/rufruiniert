@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.2'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.3'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -879,7 +879,7 @@ function syncCustom() {
 }
 
 // Gesperrt: spicy im Familienmodus, 18+ ohne Freischaltung
-const catLocked = (c) => (S.settings.family && c.spicy) || (c.adult && (!S.settings.adult || S.settings.family));
+const catLocked = (c) => !!((S.settings.family && c.spicy) || (c.adult && (!S.settings.adult || S.settings.family)));
 
 function syncSettings() {
   const st = S.settings;
