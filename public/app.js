@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.6'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '2.7'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -697,7 +697,7 @@ const screens = {
           ${t.options.map((o, i) => `<button class="pg-item" data-photo="${i}" aria-label="Zufallsfoto ${i + 1}"><img src="${esc(o.url)}" alt="" decoding="async" onerror="this.remove()"></button>`).join('')}
           <label class="pg-item pg-upload ${t.uploaded ? 'has' : ''}" id="pgup">
             <input type="file" accept="image/*" id="pfile" hidden>
-            ${t.uploaded ? `<img src="${esc(t.uploaded)}" alt="Dein Foto"><span class="pg-tag">Dein Foto ✓</span>` : '<span class="pg-up-inner"><span class="ico">🖼️</span>Aus Galerie</span>'}
+            ${t.uploaded ? `<img src="${esc(t.uploaded)}" alt="Dein Foto"><span class="pg-tag">Dein Foto ✓</span>` : '<span class="pg-up-inner"><span class="ico">🖼️</span>Eigenes Foto<small>Klicken, reinziehen oder mit Strg+V einfügen</small></span>'}
           </label>
         </div>
         <div class="actions"><button class="btn" data-act="photo-ok" id="photook" disabled>Foto auswählen</button></div>
@@ -1235,6 +1235,40 @@ addEventListener('keydown', (e) => {
   const list = S.phase === 'vote' ? $$('[data-vote]:not(:disabled)') : S.phase === 'reveal' ? $$('[data-rx]') : S.phase === 'answer' ? $$('[data-photo]') : [];
   const b = list[e.key - 1];
   if (b) { e.preventDefault(); b.click(); }
+});
+
+// Bilder einfügen (Strg+V) oder ins Fenster ziehen: fürs Foto-Finale und fürs Profilbild
+const photoInput = () => $('#sheet.open #pffile') || $('#pfile');
+function takeImage(files) {
+  const input = photoInput();
+  if (!input) return;
+  if ($('#pgup.busy')) { toast('Das letzte Foto lädt noch hoch.'); return; }
+  const file = [...files].find((x) => x.type.startsWith('image/'));
+  if (!file) { toast('Das ist kein Bild. Nimm zum Beispiel ein JPG oder PNG.'); return; }
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  input.dispatchEvent(new Event('change'));
+}
+addEventListener('paste', (e) => {
+  if (!photoInput() || !e.clipboardData) return;
+  if (e.clipboardData.files.length) { e.preventDefault(); takeImage(e.clipboardData.files); }
+  else if (!e.target.closest?.('input, textarea')) toast('In der Zwischenablage ist kein Bild.');
+});
+const dropping = (on) => document.body.classList.toggle('dropping', on);
+const hasFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // sonst öffnet der Browser das Bild und man fliegt aus dem Spiel
+  e.dataTransfer.dropEffect = photoInput() ? 'copy' : 'none';
+  dropping(!!photoInput());
+});
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) dropping(false); });
+addEventListener('drop', (e) => {
+  dropping(false);
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  takeImage(e.dataTransfer.files);
 });
 
 async function act(name, el) {
