@@ -297,9 +297,10 @@ export function createOS(programs, { start = PLAIN, papers = ['wiese'] } = {}) {
 
   // Auch wer nichts anstellt, kommt in den Verlauf
   const GUCK = ['geöffnet, geguckt, wieder zugemacht.', 'aufgemacht und gleich bereut.', 'geöffnet und vergessen, warum.', 'kurz angeschaut. Heinz war nicht beeindruckt.'];
-  const nurGeguckt = (w, pc) => `„${P[w.id]?.title}“ ${GUCK[(+w.key.slice(1) + pc.log.length) % GUCK.length]}`;
+  const inZitat = (t) => String(t || '').replace(/„/g, '‚').replace(/“/g, '‘').replace(/\u00AD/g, '');
+  const nurGeguckt = (w, pc) => `„${inZitat(P[w.id]?.title)}“ ${GUCK[(+w.key.slice(1) + pc.log.length) % GUCK.length]}`;
   // Am Ende der Runde: offen gelassene Fenster erwähnen
-  function feierabend(pc) { for (const w of pc.wins.filter((x) => !x.dlg && !x.los).slice(-3)) log(pc, `„${P[w.id]?.title}“ ${['offen gelassen und ins Bett gegangen.', 'läuft vermutlich immer noch.', 'nicht zugemacht. Der Strom kostet ja nichts.'][+w.key.slice(1) % 3]}`); }
+  function feierabend(pc) { for (const w of pc.wins.filter((x) => !x.dlg && !x.los).slice(-3)) log(pc, `„${inZitat(P[w.id]?.title)}“ ${['offen gelassen und ins Bett gegangen.', 'läuft vermutlich immer noch.', 'nicht zugemacht. Der Strom kostet ja nichts.'][+w.key.slice(1) % 3]}`); }
 
   // Befehle des Systems selbst (Kontextmenü, Systemmeldungen)
   function shell(pc, a, io) {
@@ -325,7 +326,7 @@ export function createOS(programs, { start = PLAIN, papers = ['wiese'] } = {}) {
       default:
     }
   }
-  const nameOf = (ic) => ic.label || P[ic.id]?.title || '';
+  const nameOf = (ic) => ic.label || P[ic.id]?.ref.kurz || P[ic.id]?.title || '';
   function cover(pc, k, seconds, keep = false) {
     pc.screen = { k, until: r2(pc.t + seconds), from: r2(pc.t) }; pc.menu = null; pc.grab = null; pc.balloons = [];
     if (!keep) pc.wins = [];

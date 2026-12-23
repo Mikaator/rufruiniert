@@ -11,6 +11,8 @@ export const MODI = {
 };
 // Ab fünf Leuten bekommt jeder Tag je Person 15 Sekunden mehr, und wenn Opa stört, nochmal 15
 export const mehrZeit = (leute, modus) => (modus === 'frei' ? 0 : Math.max(0, leute - 4) * 15 + (modus === 'opa' ? 15 : 0));
+export const ERBE = (vorn, alle) => (alle > 1 && vorn.length === alle ? (vorn[0].score > 0 ? 'Gleichstand! Jeder erbt ein Stück Mauskabel' : 'Niemand erbt etwas. Opa behält den Computer')
+  : vorn.length === 1 ? `${vorn[0].name} erbt den Computer` : vorn.length === 2 ? `${vorn[0].name} und ${vorn[1].name} müssen sich den Computer teilen` : `${vorn.length} Leute streiten sich ums Erbe`);
 export const DAUERN = [60, 90, 120, 180];
 export const RUNDEN = [1, 2, 3, 4, 5];
 export const STOERUNGEN = {
@@ -24,3 +26,4 @@ export const STOERUNGEN = {
   blei: 'Kugel klemmt, alles schwer',
 };
 export const RICHTUNGEN = { l: 'nur nach links', r: 'nur nach rechts', o: 'nur nach oben', u: 'nur nach unten', lr: 'nur seitlich', ou: 'nur hoch und runter' };
+

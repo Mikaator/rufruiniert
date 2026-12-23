@@ -12,7 +12,8 @@ const REST = [['Mausflüsterer', 'Sanft, aber bestimmt.'], ['Häkeldeckchen', 'L
 export function titel(players, stats, modus) {
   const out = {}, frei = [...players];
   const nimm = (p, t, s) => { out[p.id] = [t, s]; frei.splice(frei.indexOf(p), 1); };
-  if (modus !== 'koop' && modus !== 'frei' && players.length) nimm([...players].sort((a, b) => b.score - a.score)[0], 'Opas Liebling', 'Meiste Punkte. Bekommt das Passwort vererbt.');
+  const max = Math.max(...players.map((p) => p.score)), vorn = players.filter((p) => p.score === max);
+  if (modus !== 'koop' && modus !== 'frei' && vorn.length === 1) nimm(vorn[0], 'Opas Liebling', 'Meiste Punkte. Bekommt das Passwort vererbt.');
   for (const l of LISTE) {
     if (!frei.length) break;
     const wert = (p) => l.w({ zug: 0, gegen: 0, treffer: 0, tarn: 0, geschafft: 0, erwischt: 0, ...stats[p.id] });

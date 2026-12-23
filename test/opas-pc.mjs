@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { OpasPC, OS } from '../src/opas-pc/game.js';
 import { createOS, W, H } from '../public/opas-pc/os.js';
-import { MODI } from '../public/opas-pc/system/modi.js';
+import { MODI, ERBE } from '../public/opas-pc/system/modi.js';
+import { titel } from '../src/opas-pc/titel.js';
 import { neuerZeiger, vektor, kraft, bewege, verweile, tempo } from '../src/opas-pc/zeiger.js';
 import { topf, seite } from '../src/opas-pc/missionen.js';
 
@@ -262,6 +263,57 @@ for (const [modus, m] of Object.entries(MODI)) {
   if (nie.length) console.log(`✗ nicht gelöst: ${nie.join(', ')}`);
   assert.ok(!nie.some((id) => id.startsWith('sys-')), 'Aufträge ohne gefundene Lösung');
   ok(`${dran.length - nie.length} von ${dran.length} geprüften Aufträgen im echten Fenster 2002 gelöst`);
+}
+// ---------- Ruck, Hinweise, Verlauf, Gleichstand ----------
+{
+  const start = (modus, n) => { const x = spiel(11, modus, n, { dauer: 120 }); x.g.message('p0', { t: 'start' }); x.g.weiter(); x.g.weiter(); x.g.d.pc.pannen = []; x.t = (k, zug = []) => { for (let i = 0; i < k; i++) { x.vor(50); for (const [id, a, b] of zug) x.g.message(id, { t: 'zug', x: a, y: b }); x.g.takt(0.05); } }; return x; };
+  let x = start('klassisch', 4); const { g } = x, d = g.d;
+  assert.equal(g.message('p1', { t: 'ruck' }), false, 'zu Beginn noch nicht geladen'); x.t(90);
+  assert.equal(g.message('zu', { t: 'ruck' }), false, 'Publikum ruckt nicht');
+  assert.equal(g.message('p1', { t: 'ruck' }), true); assert.equal(g.message('p2', { t: 'ruck' }), false, 'immer nur einer');
+  const x0 = d.z.x = 500; x.t(20, [['p0', -1, 0], ['p1', 1, 0], ['p2', -1, 0], ['p3', -1, 0]]); assert.ok(d.z.x > x0 + 200, 'der Ruck setzt sich gegen drei durch');
+  assert.equal(g.viewFor('p1').ruck.ich, true); assert.equal(g.viewFor('p2').ruck.ich, false); assert.ok(!JSON.stringify([g.viewFor('p2').ruck, g.viewFor('tv-1').ruck, g.viewFor('zu').ruck]).includes('p1'), 'niemand erfährt, wer ruckt');
+  const f = g.faeden([{ id: 'p1', x: 1, y: 0 }, { id: 'p0', x: 0, y: 1 }]); assert.deepEqual(f.map((q) => [q[2] ?? null, q[3] ?? 0]).sort((a, b) => a[1] - b[1]), [[null, 0], [null, 1]], 'Ruck-Faden bleibt ohne Namen');
+  x.t(65); assert.equal(d.ruck, null); x.t(20); assert.equal(g.message('p1', { t: 'ruck' }), false, 'lädt noch'); assert.equal(g.message('p2', { t: 'ruck' }), true); x.t(100); x.neu(); x.g.takt(0.05); assert.ok(x.g.viewFor('p1').ruckIn > 0, 'Ladezeit übersteht den Neustart');
+  // Hinweis, wo es losgeht: nur für die eigene Person
+  for (const id of x.ids) { const v = x.g.viewFor(id), a = x.g.d.auftrag[id]; assert.equal(v.auftrag.haupt.prog, a.haupt.prog); assert.ok(OS.programs[a.haupt.prog]); const { pc, ...rest } = v; assert.equal(JSON.stringify(rest).split('"prog":').length - 1, 2, 'fremder Hinweis verraten'); }
+  // auch ohne Erfolg steht genug im Verlauf, aber ohne Namen
+  x.g.d.pc.log = []; x.t(300, x.ids.map((id, i) => [id, Math.cos(i), Math.sin(i)])); const namen = x.g.players.map((p) => p.name); x.g.weiter(); x.g.weiter();
+  const z = x.g.viewFor('p0').verlauf.zeilen; assert.ok(z.length >= 3 && z.some((q) => /zog|wollte/.test(q.text)), 'Verlauf zu leer'); assert.ok(z.every((q) => q.text.length <= 160 && namen.every((n) => !q.text.includes(n)))); assert.ok(z.every((q, i) => !i || q.m >= z[i - 1].m));
+  x.g.dispose();
+  x = start('koop', 3); x.t(100); assert.equal(x.g.message('p0', { t: 'ruck' }), false, 'kein Ruck bei „Alle zusammen“'); assert.equal(x.g.viewFor('p0').ruckIn, undefined); x.g.dispose();
+  // Opa zieht nie mehr ab, als der Tag gebracht hat
+  x = start('opa', 3); x.g.d.erwischt = { p0: 3, p1: 1 }; x.g.d.auftrag.p1.neben.fertig = true; x.g.werte(); assert.equal(x.g.player('p0').score, 0); assert.equal(x.g.player('p1').score, 50); x.g.dispose();
+  const P = (n, s) => ({ id: n, name: n, score: s }), l = [P('A', 100), P('B', 100), P('C', 100)];
+  assert.match(ERBE(l, 3), /Gleichstand/); assert.match(ERBE([P('A', 0), P('B', 0)], 2), /Niemand/); assert.match(ERBE(l.slice(0, 1), 3), /^A erbt/); assert.match(ERBE(l.slice(0, 2), 3), /A und B/); assert.match(ERBE(l, 4), /3 Leute/);
+  assert.ok(!Object.values(titel(l, {}, 'klassisch')).some((t) => t[0] === 'Opas Liebling')); assert.ok(Object.values(titel([P('A', 1), P('B', 0)], {}, 'klassisch')).some((t) => t[0] === 'Opas Liebling'));
+  ok('Ruck, Hinweise, Verlauf, Abzug und Gleichstand');
+}
+// ---------- Spielstände aus Version 3.0 ----------
+// 3.0 kannte weder Beobachtungen noch die Zählung der Rucke. Laufende Räume müssen nach dem Update weitergehen.
+{
+  let n = 0;
+  for (const [modus, m] of Object.entries(MODI)) for (const bis of ['lobby', 'auftrag', 'hochfahren', 'zerren', 'herunterfahren', 'verlauf', 'raten', 'aufloesung', 'end']) {
+    const x = spiel(5, modus, Math.max(3, m.min)); if (bis !== 'lobby') x.g.message('p0', { t: 'start' });
+    for (let i = 0; i < 20 && x.g.phase !== bis && x.g.phase !== 'end'; i++) x.g.weiter();
+    if (x.g.phase !== bis) { x.g.dispose(); continue; }
+    const s = JSONkopie(x.g.toJSON()); delete s.d.beob; delete s.d.rucke; x.g.dispose();
+    x.g = OpasPC.fromJSON(s, x.opts); for (const id of x.ids) x.g.join(id);
+    if (bis === 'lobby') x.g.message('p0', { t: 'start' });
+    for (let i = 0; i < 30 && x.g.phase !== 'end'; i++) {
+      for (const id of [...x.ids, 'zu', 'tv-1']) JSON.stringify(x.g.viewFor(id));
+      for (let k = 0; k < 120 && x.g.phase === 'zerren'; k++) { x.vor(50); x.ids.forEach((id, j) => { x.g.message(id, { t: 'zug', x: j - 1, y: 0.5 }); x.g.message(id, { t: 'ruck' }); }); x.g.takt(0.05); }
+      if (x.g.phase !== 'end') x.g.weiter();
+    }
+    assert.equal(x.g.phase, 'end'); assert.ok(x.g.players.every((p) => Number.isFinite(p.score))); x.g.dispose(); n++;
+  }
+  ok(`${n} Spielstände wie aus Version 3.0 geladen und zu Ende gespielt`);
+}
+// ---------- Zielstrebige Bots: Es muss auch etwas gelingen ----------
+{
+  const { messe } = await import('./opas-pc-simulation.mjs'), k = messe({ modus: 'klassisch', n: 4, partien: 14 });
+  assert.ok(k.haupt >= 0.2 && k.haupt <= 0.6, `Hauptaufträge ${k.haupt}`); assert.ok(k.neben >= 0.45, `Nebenaufträge ${k.neben}`);
+  ok(`Vier kluge Bots, 90 Sekunden: ${Math.round(k.haupt * 100)} % der Hauptaufträge, ${Math.round(k.neben * 100)} % der Nebenaufträge`);
 }
 console.log('Alles gut.');
 process.exit(0);

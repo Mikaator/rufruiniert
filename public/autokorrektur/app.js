@@ -36,7 +36,7 @@ async function heroReady() {
 // ---------- Lobby ----------
 const seg = (name, list, unit) => `<div class="seg" role="group" aria-label="${name}">${list.map((x) => `<button type="button" data-set="${unit}" data-v="${x}">${x}</button>`).join('')}</div>`;
 function lobby(S) {
-  return `<p class="gist">Einer schreibt „Grill“, alle anderen lesen <em class="err">Opa</em>. Wer merkt, welches seiner Wörter verflucht ist?</p><h2>Modus</h2>
+  return `<p class="gist">Du schreibst „Grill“, alle anderen lesen <em class="err">Opa</em>. Merkst du es?</p><h2>Modus</h2>
     <div class="modes" role="group" aria-label="Modus">${Object.entries(S.modes).map(([k, m]) => `<button type="button" class="mode" data-set="mode" data-v="${k}"><b>${esc(m.name)}</b><span>${esc(m.text)}</span></button>`).join('')}</div>
     <div class="opts"><div><h3>Runden</h3>${seg('Runden', S.limits.rounds, 'rounds')}</div>
       <div><h3 id="min-label">Minuten im Chat</h3>${seg('Minuten im Chat', S.limits.minutes, 'minutes')}</div>
@@ -67,14 +67,14 @@ function curseScreen(S) {
   if (c.done) return `${waiting(S, 'Fluch ausgesprochen', `<ul class="laid spoken">${c.done.map((x) => `<li>${err(x.ol, x.rl)}</li>`).join('')}</ul>`)}${actions(btnNext('Nicht mehr warten'))}`;
   const who = c.target ? nm(c.target) : 'jemand', one = S.settings.mode === 'einer';
   const note = c.mole ? '<p class="note strong">Du bist der Maulwurf: Dich verflucht niemand, aber das darf keiner merken. Such trotzdem etwas aus.</p>'
-    : c.target ? `<div class="role"><span>${who} ist <b>${esc(S.roles[c.target])}</b> und liest:</span><p>„${esc(c.job)}“</p></div>` : '<p class="note">Wen es trifft, siehst du erst im Chat.</p>';
-  const too = c.mole ? '' : one ? `Angeblich treffen heute alle Flüche ${who}. Sicher ist das nie.` : c.target ? 'Dich verflucht auch gerade jemand. Welches Wort, rätst du später.' : 'Dich verflucht vielleicht auch gerade jemand. Nur eine Person bleibt verschont.';
+    : c.target ? `<div class="role"><span>${esc(S.scen.title)}, ${who} ist <b>${esc(S.roles[c.target])}</b>:</span><p>„${esc(c.job)}“</p></div>` : '<p class="note">Wen es trifft, siehst du erst im Chat.</p>';
+  const too = c.mole ? '' : one ? `Angeblich treffen heute alle Flüche ${who}. Sicher ist das nie.` : c.target ? 'Auch dich verflucht gerade jemand.' : 'Dich verflucht vielleicht auch gerade jemand. Nur eine Person bleibt verschont.';
   const ease = (x) => `<span class="ease e${x.lv}">${['Fällt leicht', 'Fällt manchmal', 'Fällt selten'][x.lv]}${x.bonus ? ` <b>+${x.bonus}</b>` : ''}</span>`;
   const list = c.opts.map((x, i) => `<button type="button" class="opt" data-opt="${i}" aria-pressed="false">
       ${c.own ? `<span class="opt-word">${esc(x.ol)}</span>${ease(x)}` : `<span class="opt-top"><span class="opt-word">${err(x.o, x.r)}</span>${ease(x)}</span><span class="opt-ex">${esc(x.ex[0])}<em class="err">${esc(x.ex[1])}</em>${esc(x.ex[2])}</span>`}</button>`).join('');
-  return `<div class="cols curse"><div><p class="secret">Dreh dein Handy weg. Ab jetzt liest niemand mit.</p>
-    <h1>${c.target ? `Verfluche ${who}` : 'Verfluche irgendwen'}</h1><p>${c.own ? 'Such ein Wort aus und erfinde, was alle anderen stattdessen lesen.' : `Such ${c.need > 1 ? 'zwei Wörter' : 'ein Wort'} aus, das ${c.target ? who : 'jemand'} im Chat bestimmt schreibt. Alle anderen lesen dann das falsche.`}</p>${note}
-    <p class="topic"><b>${esc(S.scen.title)}:</b> ${esc(S.scen.text)}</p>${too ? `<p class="note too">${too}</p>` : ''}</div><div>
+  return `<div class="cols curse"><div><p class="secret">Handy wegdrehen, keiner darf mitlesen</p>
+    <h1>${c.target ? `Verfluche ${who}` : 'Verfluche irgendwen'}</h1><p>${c.own ? 'Such ein Wort aus und erfinde, was alle anderen stattdessen lesen.' : `${c.need > 1 ? 'Welche zwei Wörter' : 'Welches Wort'} schreibt ${c.target ? who : 'jemand'} bestimmt? Alle anderen lesen dann das falsche.`}</p>${note}
+    <p class="topic ${c.target ? '' : 'keep'}"><b>${esc(S.scen.title)}:</b> ${esc(S.scen.text)}</p>${too ? `<p class="note too">${too}</p>` : ''}</div><div>
     <div class="optlist ${c.own ? 'own' : ''}">${list}</div>
     ${c.own ? `<form class="invent" id="invent" hidden autocomplete="off"><label for="inv-w">Alle lesen stattdessen</label>
       <div class="inv-row"><b id="inv-art"></b><input class="p-input" id="inv-w" maxlength="24" autocapitalize="words" spellcheck="false" placeholder="Dein Wort"></div>
@@ -231,7 +231,7 @@ function suggest() {
   bar.classList.toggle('lure', !!lure);
   if (lure) {
     box.prefix = '';
-    const html = lure.say.map((t) => `<button type="button" data-say="${esc(t)}" data-re="${lure.n}">${esc(t)}</button>`).join('');
+    const html = lure.say.map((t) => `<button type="button" data-say="${esc(t)}" data-re="${lure.n}"><span>${esc(t)}</span></button>`).join('');
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
     return;
   }
@@ -418,7 +418,8 @@ function fly(m) {
   if (sky.childElementCount > 36) sky.firstElementChild.remove();
   const el = document.createElement('span'), who = m.id && P.S.players.find((p) => p.id === m.id), rnd = (a, b) => a + Math.random() * (b - a);
   el.innerHTML = `${esc(m.e)}${who ? `<small>${esc(who.name)}</small>` : ''}`;
-  el.style.cssText = `left:${rnd(6, 88).toFixed(1)}%;--x:${rnd(-50, 50).toFixed(0)}px;--turn:${rnd(-28, 28).toFixed(0)}deg;--size:${rnd(38, 60).toFixed(0)}px;--t:${rnd(2, 2.9).toFixed(2)}s`;
+  const at = Math.random() < 0.5 ? rnd(1, 20) : rnd(72, 88); // an den Rändern, damit das Wort lesbar bleibt
+  el.style.cssText = `left:${at.toFixed(1)}%;--x:${rnd(-26, 26).toFixed(0)}px;--turn:${rnd(-28, 28).toFixed(0)}deg;--size:${rnd(30, 46).toFixed(0)}px;--t:${rnd(2, 2.9).toFixed(2)}s`;
   if (reduceMotion) { el.style.bottom = `${rnd(26, 60).toFixed(0)}%`; setTimeout(() => el.remove(), 1400); } else el.addEventListener('animationend', () => el.remove());
   sky.appendChild(el);
   if (Date.now() - popAt > 90) { popAt = Date.now(); tone(rnd(520, 900), 0.07, { type: 'triangle', vol: 0.05, slide: 1.5 }); }
@@ -543,6 +544,7 @@ const P = createParty({
   screen: (S) => SCREENS[S.phase](S),
   key: (S) => { const me = S.players.find((p) => p.id === S.you.id); switch (S.phase) { case 'curse': return !!S.curse?.done; case 'brief': return !!me?.done; case 'guess': return !!S.guess?.sent; case 'reveal': return S.reveal.step; case 'vote': return S.vote.mine; default: return ''; } },
   mount(S) {
+    if (S.phase !== 'reveal') $('#sky')?.remove();
     if (S.phase === 'curse') curseMount(S);
     if (S.phase === 'brief') $('#ready')?.addEventListener('click', () => act('ready'));
     if (S.phase === 'chat') chatMount(S);

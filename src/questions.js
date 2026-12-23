@@ -10,7 +10,7 @@
 
 // Fragen rund um Kinder, Kindheit und Schule. Sobald 18+-Themen mitspielen, bleiben sie draußen
 // (siehe questionPool in game.js), damit niemand solche Antworten in einen sexuellen Zusammenhang dreht.
-export const CHILDHOOD = /kind|baby|klasse|\bschul|lehrer|mitschüler|unterricht|ferien|taschengeld|referat/i;
+export const CHILDHOOD = /kind|baby|klasse|\bschul|lehrer|mitschüler|unterricht|ferien|taschengeld|referat|erste[rn] kuss/i;
 
 export const RAW_QUESTIONS = {
   alltag: {
@@ -181,6 +181,6 @@ export const RAW_QUESTIONS = {
     B: ['Beschreib dein liebstes Sexspielzeug oder das, was du dafür benutzen würdest.', 'Beschreib einen Penis, als müsstest du ihn verkaufen.', 'Beschreib deinen Hintern in einer ehrlichen Kleinanzeige.', 'Beschreib ein gebrauchtes Sexspielzeug so, dass es trotzdem jemand kauft.', 'Beschreib eine Vagina, als wäre sie ein Reiseziel.', 'Beschreib das Kostüm, das du beim Rollenspiel tragen würdest.'],
     S: ['Was ist dein bester Dirty Talk?', 'Was stöhnst du, wenn es richtig gut ist?', 'Was sagst du, wenn der Zoll dein Sexspielzeug aus dem Koffer holt?', 'Was wäre dein Safeword und wann rufst du es?', 'Was sagst du im Sexshop, wenn deine Nachbarin neben dir steht?', 'Was sagst du als Pizzabote in deinem eigenen Porno?'],
     R: ['Wie überredet man sich selbst zu etwas richtig Versautem?', 'Was ist dein Tipp für das erste Mal mit Fesseln oder Spielzeug?', 'Wie befriedigt man sich leise, wenn nebenan jemand schläft?', 'Wie schlägt man im Bett etwas Neues vor, ohne rot zu werden?', 'Wie verpasst man jemandem einen richtig guten Klaps auf den Hintern?', 'Wie versteckt man Sexspielzeug vor Besuch?'],
-    E: ['Was würdest du tun, wenn die Handschellen im Bett nicht mehr aufgehen?', 'Was hast du gemacht, als beim Bildschirmteilen der falsche Tab offen war?', 'Was hast du schon mal versehentlich in die falsche Gruppe geschickt, das nicht jugendfrei war?', 'Was ist passiert, als du ein Sexspielzeug zum ersten Mal ausprobiert hast?', 'Was war das Versauteste, das du je an einem öffentlichen Ort gemacht hast?', 'Was ist bei einem Rollenspiel oder Dirty Talk mal nach hinten losgegangen?'],
+    E: ['Was würdest du tun, wenn die Handschellen im Bett nicht mehr aufgehen?', 'Was hast du gemacht, als beim Bildschirmteilen der falsche Tab offen war?', 'Was hast du schon mal versehentlich in die falsche Gruppe geschickt, das nicht jugendfrei war?', 'Was ist passiert, als dein Sexspielzeug im falschen Moment losgegangen ist?', 'Was war das Versauteste, das du je an einem öffentlichen Ort gemacht hast?', 'Was ist bei einem Rollenspiel oder Dirty Talk mal nach hinten losgegangen?'],
   },
 };

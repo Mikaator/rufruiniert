@@ -16,6 +16,7 @@ ohne Importe aus npm und ohne `Date.now()` oder `Math.random()`.
 export default {
   id: 'mail',
   title: 'Opas Post',            // Fenstertitel und Name auf dem Desktop
+  kurz: 'Post',                  // optional: kürzerer Name für Symbol und Taskleiste
   icon: '<svg viewBox="0 0 48 48">…</svg>',  // eigene Zeichnung, keine echten Marken
   size: [640, 460],              // Größe des Fensterinhalts (ohne Rahmen/Titelleiste), höchstens 960 × 660
   desktop: true,                 // Symbol auf dem Desktop? sonst nur im Startmenü

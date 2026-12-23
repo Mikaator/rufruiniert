@@ -6,7 +6,7 @@ const W = 680, H = 500, SP = 32, ZE = 9;
 const N = SP * ZE;
 
 export default programm({
-  id: 'defrag', title: 'Festplattenputzer', size: [W, H], desktop: true,
+  id: 'defrag', title: 'Festplattenputzer', kurz: 'Festplatten\u00ADputzer', size: [W, H], desktop: true,
   icon: '<svg viewBox="0 0 48 48"><rect x="5" y="8" width="38" height="32" rx="3" fill="#c3c8cc" stroke="#444" stroke-width="2"/><circle cx="22" cy="24" r="12" fill="#eef1f3" stroke="#666" stroke-width="2"/><circle cx="22" cy="24" r="3" fill="#666"/><path d="M38 12L26 25" stroke="#666" stroke-width="3"/><path d="M8 44l10-12 8 6-9 8z" fill="#f2c53a" stroke="#7a5a10"/></svg>',
   info: 'Festplattenputzer. Sortiert Ihre Daten nach Farbe. Hilft nicht, beruhigt aber.',
   init(rand) { const b = []; for (let i = 0; i < N; i++) { const z = rand(); b.push(z < 0.34 ? 1 : z < 0.55 ? 2 : z < 0.62 ? 3 : 0); } return { bloecke: b.join(''), an: false, pos: 0, turbo: false, fertig: false, laufwerk: 'C' }; },

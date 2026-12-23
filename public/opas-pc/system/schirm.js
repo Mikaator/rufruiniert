@@ -5,7 +5,7 @@ import { SYSTEM } from './index.js';
 import { esc, reduceMotion } from '../../shared/party.js';
 
 export const OS = createOS({ ...PROGRAMS, ...SYSTEM }, { start: PC_START, papers: Object.keys(HINTERGRUENDE) });
-const icon = (id) => OS.programs[id]?.ref.icon || '';
+export const icon = (id) => OS.programs[id]?.ref.icon || '';
 
 export const LOGO = '<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 6h44v42H10z" fill="#fff" stroke="#6b3f1d" stroke-width="4"/><path d="M14 10h16v16H14z" fill="#7fd0de"/><path d="M34 10h16v16H34z" fill="#a8e0c0"/><path d="M14 30h16v15H14z" fill="#ffd45e"/><path d="M34 30h16v15H34z" fill="#f29a76"/><path d="M12 8q3 16 12 18l2-18zM52 8q-3 16-12 18L38 8z" fill="#d8452e" opacity=".92"/><path d="M6 48h52v8H6z" fill="#8a5630" stroke="#5a3417" stroke-width="2"/><g fill="#e2496b"><circle cx="16" cy="46" r="4"/><circle cx="32" cy="45" r="4.500"/><circle cx="48" cy="46" r="4"/></g><g fill="#ffe27a"><circle cx="16" cy="46" r="1.500"/><circle cx="32" cy="45" r="1.700"/><circle cx="48" cy="46" r="1.500"/></g></svg>';
 const FOLDER = '<svg viewBox="0 0 48 48"><path d="M3 10h16l4 5h22v26H3z" fill="#eebf4d" stroke="#8b6414" stroke-width="2"/><path d="M3 19h42v22H3z" fill="#fbdc83" stroke="#8b6414" stroke-width="2"/></svg>';
@@ -36,9 +36,9 @@ function knoten(n) {
 }
 const zeile = (i, extra = '') => `<div class="mi" style="left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.h}px">${extra}<span>${esc(i.label)}</span></div>`;
 
-function ebene(l, pc) {
+function ebene(l, pc, meine) {
   switch (l.type) {
-    case 'desk': return pc.icons.map((ic) => `<div class="sym" style="left:${ic.x}px;top:${ic.y}px">${ic.folder ? FOLDER : ic.korb ? KORB(pc.sys.trash?.length) : icon(ic.id)}<span>${esc(OS.nameOf(ic))}</span></div>`).join('');
+    case 'desk': return pc.icons.map((ic) => `<div class="sym ${!ic.folder && !ic.korb && meine.has(ic.id) ? 'meins' : ''}" style="left:${ic.x}px;top:${ic.y}px">${ic.folder ? FOLDER : ic.korb ? KORB(pc.sys.trash?.length) : icon(ic.id)}<span>${esc(OS.nameOf(ic))}</span></div>`).join('');
     case 'win': {
       const w = l.win, p = OS.programs[w.id];
       return `<div class="tb"><i>${icon(w.id)}</i><b>${esc(p?.title)}${w.hang ? ' (Keine Rückmeldung)' : ''}</b><u class="bmin"></u><u class="bx"></u></div><div class="inhalt prog-${esc(w.id)}">${(l.nodes || []).map(knoten).join('')}</div>${w.hang ? '<div class="milch"></div>' : ''}`;
@@ -47,7 +47,7 @@ function ebene(l, pc) {
       const w = l.win, g = w.dlg; let x = Math.round((w.w - w.bw.reduce((a, b) => a + b + 8, -8)) / 2);
       return `<div class="tb"><b>${esc(g.title)}</b><u class="bx"></u></div><div class="dico">${DLG[g.icon]}</div><p>${esc(g.text)}</p>${g.buttons.map((b, i) => { const s = `<div class="n k-button act" style="left:${x}px;top:${w.h - 48}px;width:${w.bw[i]}px;height:32px"><span>${esc(b.label)}</span></div>`; x += w.bw[i] + 8; return s; }).join('')}`;
     }
-    case 'bar': return `<div class="startk ${pc.menu?.k === 'start' ? 'on' : ''}">${LOGO}<b>${STARTWORT[pc.sys.sprache] || 'Start'}</b></div>${l.tasks.map((t) => `<div class="task ${t.on ? 'on' : ''}" style="left:${t.x}px;width:${t.w}px"><i>${icon(t.id)}</i><span>${esc(OS.programs[t.id]?.title)}</span></div>`).join('')}<div class="tray"><i>${SPEAKER(!!pc.sys.volume)}</i><i>${NET(!!pc.sys.online)}</i><b>${clock(minuteOf(pc))}</b></div>`;
+    case 'bar': return `<div class="startk ${pc.menu?.k === 'start' ? 'on' : ''}">${LOGO}<b>${STARTWORT[pc.sys.sprache] || 'Start'}</b></div>${l.tasks.map((t) => `<div class="task ${t.on ? 'on' : ''}" style="left:${t.x}px;width:${t.w}px"><i>${icon(t.id)}</i><span>${esc(OS.programs[t.id]?.ref.kurz || OS.programs[t.id]?.title)}</span></div>`).join('')}<div class="tray"><i>${SPEAKER(!!pc.sys.volume)}</i><i>${NET(!!pc.sys.online)}</i><b>${clock(minuteOf(pc))}</b></div>`;
     case 'start': return `<div class="kopf"><i>${icon('sys-info')}</i><b>${esc(pc.sys.benutzer || 'Heinz')}</b></div>${l.items.map((i) => zeile(i, i.id ? `<i>${icon(i.id)}</i>` : `<i class="alle">${LOGO}</i>`) .replace('class="mi"', `class="mi${i.x ? ' rechts' : ''}${i.t === 'all' ? ` pfeil${l.all ? ' on' : ''}` : ''}"`)).join('')}<div class="menufuss"><span style="left:150px;width:134px">Neu starten</span><span class="aus" style="left:288px;width:136px">Ausschalten</span></div>`;
     case 'all': return l.items.map((i) => zeile(i, `<i>${icon(i.id)}</i>`)).join('');
     case 'ctx': return l.items.map((i) => zeile(i)).join('');
@@ -74,9 +74,9 @@ const UPDATE = '<div class="voll update"><h2>Updates werden installiert</h2><p>U
 export class Schirm {
   constructor(el, { lupe = 0 } = {}) {
     this.el = el; this.lupe = lupe; this.map = new Map(); this.bg = ''; this.voll = null;
-    el.innerHTML = `<div class="bild"><div class="papier"></div><div class="ebenen"></div><div class="ganz" hidden></div><div class="maus"><svg class="faeden" viewBox="-160 -160 320 320"></svg><div class="koepfe"></div><svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="24"/><circle class="v" cx="30" cy="30" r="24" pathLength="100"/></svg><div class="pfeil2">${ARROW}</div></div></div>`;
+    el.innerHTML = `<div class="bild"><div class="papier"></div><div class="ebenen"></div><div class="ganz" hidden></div><div class="rahmen" hidden></div><div class="ziel" hidden></div><div class="maus"><svg class="faeden" viewBox="-160 -160 320 320"></svg><div class="koepfe"></div><svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="24"/><circle class="v" cx="30" cy="30" r="24" pathLength="100"/></svg><div class="pfeil2">${ARROW}</div></div></div>`;
     const q = (s) => el.querySelector(s);
-    this.bild = q('.bild'); this.papier = q('.papier'); this.ebenen = q('.ebenen'); this.ganz = q('.ganz'); this.maus = q('.maus'); this.zeiger = q('.pfeil2'); this.ring = q('.ring .v'); this.faeden = q('.faeden'); this.koepfe = q('.koepfe');
+    this.bild = q('.bild'); this.rahmen = q('.rahmen'); this.ziel = q('.ziel'); this.meine = new Set(); this.papier = q('.papier'); this.ebenen = q('.ebenen'); this.ganz = q('.ganz'); this.maus = q('.maus'); this.zeiger = q('.pfeil2'); this.ring = q('.ring .v'); this.faeden = q('.faeden'); this.koepfe = q('.koepfe');
     this.mass(); this.ro = new ResizeObserver(() => this.mass()); this.ro.observe(el);
   }
   ende() { this.ro.disconnect(); }
@@ -85,13 +85,16 @@ export class Schirm {
     this.s = this.lupe || this.bw / W || 0.3;
     if (!this.lupe) this.bild.style.transform = `scale(${this.s})`;
     // auf kleinen Bildern bleibt der Zeiger groß genug
-    this.maus.style.setProperty('--z', Math.max(1, 0.72 / this.s).toFixed(2));
+    this.maus.style.setProperty('--z', Math.min(3.4, Math.max(1, 0.72 / this.s)).toFixed(2));
   }
   // Ganzer Bildschirm statt Schreibtisch (Hochfahren usw.), null = Schreibtisch
   decke(html) {
     if (html === this.voll) return;
     this.voll = html; this.ganz.hidden = !html; this.ganz.innerHTML = html || ''; this.maus.hidden = !!html;
+    if (this.lupe && html) this.ganzZeigen();
   }
+  // Hochfahren, Bluescreen usw. zeigt die Lupe als ganzes Bild, ein Ausschnitt wäre nur schwarz oder blau
+  ganzZeigen() { const s = Math.min(this.bw / W, this.bh / H) || 0.3; this.bild.style.transform = `translate(${((this.bw - W * s) / 2).toFixed(1)}px,${((this.bh - H * s) / 2).toFixed(1)}px) scale(${s})`; }
   zeichne(pc) {
     this.pc = pc;
     if (this.bg !== pc.sys.wallpaper) { this.bg = pc.sys.wallpaper; this.papier.innerHTML = hintergrundHtml(this.bg); }
@@ -104,7 +107,7 @@ export class Schirm {
       da.add(l.key);
       let e = this.map.get(l.key);
       if (!e) { e = { el: document.createElement('div'), html: null }; e.el.className = `eb ${l.type}`; this.ebenen.appendChild(e.el); this.map.set(l.key, e); }
-      const html = ebene(l, pc), st = `left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px;z-index:${i}`;
+      const html = ebene(l, pc, this.meine), st = `left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px;z-index:${i}`;
       if (e.html !== html) { e.el.innerHTML = html; e.html = html; }
       if (e.st !== st) { e.el.style.cssText = st; e.st = st; }
       e.el.classList.toggle('aktiv', !!l.active); e.el.classList.toggle('letzte', !!l.last);
@@ -115,18 +118,33 @@ export class Schirm {
     if (form !== this.form) { this.form = form; this.zeiger.innerHTML = form === 'sanduhr' ? GLASS : form === 'wurst' ? WURST : ARROW; this.zeiger.classList.toggle('riesig', form === 'riesig'); }
   }
   // Jeden Bildwechsel: Zeiger, Ring, Fäden, gepacktes Fenster, Schwebe-Effekt
-  bewege(z, spieler, dreht) {
+  // Bildschirmpunkt -> Punkt auf Opas Schreibtisch
+  punkt(cx, cy) { const r = this.bild.getBoundingClientRect(); return { x: Math.max(0, Math.min(W, (cx - r.left) / r.width * W)), y: Math.max(0, Math.min(H, (cy - r.top) / r.height * H)) }; }
+  zeigeRahmen(f) { this.rahmen.hidden = !f; if (f) this.rahmen.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`; }
+  zeigeZiel(m) { this.ziel.hidden = !m; if (m) this.ziel.style.transform = `translate(${m.x}px,${m.y}px)`; }
+  bewege(z, spieler, kamera = z) {
     this.maus.style.transform = `translate(${z.x.toFixed(1)}px,${z.y.toFixed(1)}px)`;
     if (this.p !== z.p) { this.p = z.p; this.ring.style.strokeDasharray = `${z.p} 100`; this.maus.classList.toggle('laedt', z.p > 3); }
+    if (this.lupe && this.voll) { this.ganzZeigen(); this.feld = null; return; }
     if (this.lupe) {
-      const x = Math.max(0, Math.min(W * this.s - this.bw, z.x * this.s - this.bw / 2)), y = Math.max(0, Math.min(H * this.s - this.bh, z.y * this.s - this.bh / 2));
+      const x = Math.max(0, Math.min(W * this.s - this.bw, kamera.x * this.s - this.bw / 2)), y = Math.max(0, Math.min(H * this.s - this.bh, kamera.y * this.s - this.bh / 2));
+      this.feld = { x: Math.round(x / this.s), y: Math.round(y / this.s), w: Math.round(Math.min(W, this.bw / this.s)), h: Math.round(Math.min(H, this.bh / this.s)) };
       this.bild.style.transform = `translate(${-x.toFixed(1)}px,${-y.toFixed(1)}px) scale(${this.s})`;
-    } else if (this.f !== z.f) {
+    }
+    if (this.f !== z.f) {
       this.f = z.f;
-      const lang = (v) => { const l = Math.hypot(v[0], v[1]) || 1, f = (38 + Math.min(100, l) * 0.75) / l; return [v[0] * f, v[1] * f, v[2]]; }, faeden = z.f.map(lang);
-      const g = Math.max(1, 0.62 / this.s);
-      this.faeden.innerHTML = faeden.map(([x, y, i]) => { const c = spieler[i]?.color || '#fff'; return `<path d="M0 0Q${x * 0.4 - y * 0.12} ${y * 0.4 + x * 0.12} ${x} ${y}" stroke="#10262b" stroke-width="7"/><path d="M0 0Q${x * 0.4 - y * 0.12} ${y * 0.4 + x * 0.12} ${x} ${y}" stroke="${esc(c)}" stroke-width="3.500"/>${i === undefined ? `<circle cx="${x}" cy="${y}" r="7" fill="#fff" stroke="#10262b" stroke-width="2.500"/>` : ''}`; }).join('');
-      this.koepfe.innerHTML = faeden.filter((v) => v[2] !== undefined && spieler[v[2]]).map(([x, y, i]) => `<span style="--c:${esc(spieler[i].color)};left:${x * g}px;top:${y * g}px">${esc(spieler[i].avatar)}</span>`).join('');
+      const lang = (v) => { const l = Math.hypot(v[0], v[1]) || 1, f = (38 + Math.min(100, l) * 0.75) / l; return [v[0] * f, v[1] * f, v[2], v[3]]; }, faeden = z.f.map(lang);
+      const g = Math.min(2.2, Math.max(1, 0.62 / this.s));
+      // Die Wege bleiben stehen und federn per CSS in die neue Lage, ein Ruck ist dick und gelb
+      while (this.faeden.children.length < faeden.length) this.faeden.insertAdjacentHTML('beforeend', '<g><path class="fu"/><path class="fo"/><circle r="8"/></g>');
+      [...this.faeden.children].forEach((e, k) => {
+        const v = faeden[k]; e.style.display = v ? '' : 'none'; if (!v) return;
+        const [x, y, i, r] = v, c = spieler[i]?.color || (r ? '#ffd84a' : '#fff'), d = `path("M0 0Q${(x * 0.4 - y * 0.2).toFixed(1)} ${(y * 0.4 + x * 0.2).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}")`;
+        e.classList.toggle('ruckt', !!r);
+        for (const w of [e.children[0], e.children[1]]) { w.setAttribute('d', d.slice(6, -2)); w.style.d = d; }
+        e.children[1].style.stroke = c; e.children[2].style.fill = c; e.children[2].style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; e.children[2].style.display = i === undefined || i === null ? '' : 'none';
+      });
+      this.koepfe.innerHTML = faeden.filter((v) => v[2] !== undefined && v[2] !== null && spieler[v[2]]).map(([x, y, i]) => `<span style="--c:${esc(spieler[i].color)};left:${x * g}px;top:${y * g}px">${esc(spieler[i].avatar)}</span>`).join('');
       this.faeden.style.transform = `scale(${g})`;
     }
     const pc = this.pc; if (!pc || pc.screen || !this.layers) return;

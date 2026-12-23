@@ -14,7 +14,7 @@ const EXTRA = [['leiste', 'Glitzer-Leiste 3000 installieren (empfohlen!)'], ['st
 const KLEIN = ['§1 Der Nutzer (Heinz) stimmt allem zu.', '§2 Auch dem, was erst später dazukommt.', '§3 Der Dackel geht in Teilen an den Hersteller über.', '§4 Wer das liest, ist der Erste.'];
 
 export default programm({
-  id: 'install', title: 'Heft-CD „Computer & Garten“', size: [W, H], desktop: true,
+  id: 'install', title: 'Heft-CD „Computer & Garten“', kurz: 'Heft-CD', size: [W, H], desktop: true,
   icon: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#dfe6ee" stroke="#667" stroke-width="2"/><path d="M24 24L40 12A20 20 0 0 1 44 26z" fill="#b8e0c8"/><path d="M24 24L8 36A20 20 0 0 1 4 22z" fill="#e6c4e4"/><circle cx="24" cy="24" r="7" fill="#fff" stroke="#667" stroke-width="2"/><circle cx="24" cy="24" r="2.500" fill="#667"/></svg>',
   info: 'Heft-CD 7/2002. 1.000 Vollversionen, davon 4 brauchbar.',
   init: () => ({ schritt: 'wahl', ware: 0, extra: EXTRA.map(() => true), ok: false, v: 0 }),

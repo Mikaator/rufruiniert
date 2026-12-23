@@ -10,7 +10,7 @@ const KEGEL = '<svg viewBox="0 0 30 60"><path d="M10 24Q6 6 15 4q9 2 5 20 7 18 1
 const LIEGT = '<svg viewBox="0 0 30 60"><path d="M2 50q0-7 8-7 12-3 18 2-4 11-18 9-8 1-8-4z" fill="#d8cfb8" stroke="#8f8672" stroke-width="2"/></svg>';
 
 export default programm({
-  id: 'kegeln', title: 'Vereinsmeister „Alle Neune“', size: [W, H], desktop: true,
+  id: 'kegeln', title: 'Vereinsmeister „Alle Neune“', kurz: 'Alle Neune', size: [W, H], desktop: true,
   icon: '<svg viewBox="0 0 48 48"><path d="M29 24q-5-15 4-20 9 5 4 20 6 10 1 20H28q-5-10 1-20z" fill="#fffaf0" stroke="#6d6350" stroke-width="2"/><path d="M28 18h10" stroke="#d63c30" stroke-width="3"/><circle cx="15" cy="32" r="12" fill="#26375f" stroke="#111a30" stroke-width="2"/><circle cx="12" cy="28" r="1.800" fill="#fff"/><circle cx="18" cy="27" r="1.800" fill="#fff"/><circle cx="16" cy="33" r="1.800" fill="#fff"/></svg>',
   info: 'Vereinsmeister. Verwaltet 34 Mitglieder, 1 Kugel und 0 Euro.',
   init: (rand) => ({ seite: 'mitglieder', leute: LEUTE.map((l, i) => ({ n: l[0], a: l[1], b: rand() < 0.5 && i > 0 })), wahl: 1, kasse: 412, kegel: PLATZ.map(() => true), wurf: 0, letzte: null, ziel: 1, neun: 0 }),

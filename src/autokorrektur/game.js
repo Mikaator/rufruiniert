@@ -10,7 +10,7 @@ import { NOUNS, WORDS, GENERAL, FUNNY_KEYS, SCENARIOS, MODES, CHEEKY_KEYS, scena
 import { fold, word, lemma, inflect, matches, translate, sideBySide, countHits, numberIn, tokens, customNoun } from './sprache.js';
 
 export const EMOJIS = ['😂', '😮', '🤨', '❤️', '👍', '💀'];
-export const FLIES = ['😂', '😱', '💀', '👏', '🔥', '🫣']; // fliegen während der Auflösung über alle Bildschirme
+export const FLIES = ['😂', '😱', '💀', '👏', '🔥', '🙈']; // fliegen während der Auflösung über alle Bildschirme
 export const BONUS = [0, 25, 50]; // Zuschlag, wenn ein leichter, mittlerer oder schwerer Fluch fällt
 export const MAX_TEXT = 240;
 export const LIMITS = { rounds: [1, 2, 3, 4, 5], minutes: [2, 3, 4, 6] };
@@ -24,7 +24,7 @@ const PREVIEWS = [(n) => [`Ich kümmere mich um ${den(n)} `, inflect(n, 3), ''],
 const N = (x) => (typeof x === 'string' ? NOUNS[x] : x);
 // Wie zwei bis drei Leute auf ein seltsames Wort eingehen könnten. x: Formen mit Artikel, v(a, b): Verb in Ein- oder Mehrzahl
 const COMEBACKS = [(x) => `Was willst du denn mit ${x.dat}?`, (x, v) => `${v('Passt', 'Passen')} ${x.nom} überhaupt ins Auto?`, (x, v) => `Wo ${v('schläft', 'schlafen')} ${x.nom} heute Nacht?`, (x) => `Und wer putzt danach ${x.akk}?`,
-  (x, v) => `${v('Ist', 'Sind')} ${x.nom} noch vom letzten Mal übrig?`, (x) => `Kann man ${x.akk} auch mieten?`, (x, v) => `${v('Riecht', 'Riechen')} ${x.nom} immer so streng?`, (x, v) => `${v('Muss', 'Müssen')} ${x.nom} wirklich dabei sein?`,
+  (x, v) => `${v('Ist', 'Sind')} ${x.nom} noch vom letzten Mal?`, (x) => `Kann man ${x.akk} auch mieten?`, (x, v) => `${v('Riecht', 'Riechen')} ${x.nom} immer so streng?`, (x, v) => `${v('Muss', 'Müssen')} ${x.nom} wirklich dabei sein?`,
   (x) => `Ich hab Angst vor ${x.dat}`, (x, v) => `Wie viel ${v('wiegt', 'wiegen')} ${x.nom}?`, (x, v) => `${v('Ist', 'Sind')} ${x.nom} frisch?`, (x) => `Nichts gegen ${x.akk}, aber warum?`];
 const ANY = [(w) => `${w}? Wirklich ${w}?`, (w) => `Moment. Wieso ${w}?`, (w) => `Bei „${w}“ bin ich raus`, (w) => `Erklär mir das mit ${w} nochmal`];
 function comebacks(noun, seen, n) {
@@ -36,8 +36,21 @@ function comebacks(noun, seen, n) {
 const keyOf = (x) => fold(word(N(x)));
 const act = (c, n) => n >= c.since && (c.until === null || n < c.until);
 
+// Gespeicherte Stände aus älteren Versionen: Wörter und Themen, die es nicht mehr gibt, fallen heraus, statt die Partie abzubrechen
+function repair(s) {
+  if (!s?.d) return s;
+  const d = { ...s.d }, ok = (c) => c && (typeof c.o === 'string' ? !!WORDS[c.o] : !!c.o) && (typeof c.r === 'string' ? !!NOUNS[c.r] : !!c.r), each = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, (v || []).filter(ok)]));
+  for (const k of ['curses', 'log']) d[k] = (d[k] || []).filter(ok);
+  d.opts = each(d.opts); d.chosen = each(d.chosen);
+  for (const k of ['recent', 'played']) d[k] = (d[k] || []).filter((x) => scenario(x));
+  if (d.scen && !scenario(d.scen)) d.scen = SCENARIOS[0].id;
+  if (d.scen) d.roles = Object.fromEntries(Object.entries(d.roles || {}).map(([k, i]) => [k, i % scenario(d.scen).roles.length || 0]));
+  return { ...s, d, settings: { ...s.settings, mode: Object.hasOwn(MODES, s.settings?.mode) ? s.settings.mode : 'klassisch' } };
+}
+
 export class Autokorrektur extends PartyGame {
   static kind = 'autokorrektur';
+  static fromJSON(s, opts) { return super.fromJSON(repair(s), opts); }
 
   defaultSettings() { return { mode: 'klassisch', rounds: 3, minutes: 3, cheeky: false }; }
   defaults() {

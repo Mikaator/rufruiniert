@@ -1,6 +1,6 @@
 // Autokorrektur: Grammatik, Inhalte, komplette Partien mit Fake-Timern, Neustarts und vor allem: keine Lecks.
 import assert from 'node:assert/strict';
-import { Autokorrektur, LIMITS, MAX_TEXT } from '../src/autokorrektur/game.js';
+import { Autokorrektur, LIMITS, MAX_TEXT, FLIES, BONUS } from '../src/autokorrektur/game.js';
 import { NOUNS, WORDS, SCENARIOS, MODES, RAW_PAIRS, GENERAL, CHEEKY_KEYS } from '../src/autokorrektur/content.js';
 import { translate, sideBySide, forms, fold, matches, countHits, customNoun, word, guessPlural } from '../src/autokorrektur/sprache.js';
 
@@ -117,7 +117,8 @@ function make(seed = 1) {
       t = end;
     },
     // Neustart: alles weg, nur der gespeicherte Stand bleibt; danach verbinden sich alle neu
-    restart(ids) { const json = JSON.parse(JSON.stringify(h.g.toJSON())); queue.length = 0; h.g = Autokorrektur.fromJSON(json, opts); for (const id of ids) h.g.join(id, id); },
+    restart(ids) { h.load(JSON.parse(JSON.stringify(h.g.toJSON())), ids); },
+    load(json, ids) { queue.length = 0; h.g = Autokorrektur.fromJSON(json, opts); for (const id of ids) h.g.join(id, id); },
     do(id, msg) { return h.g.message(id, { ...msg, expect: { phase: h.g.phase, round: h.g.round, step: h.g.d.step } }); },
     until(ph, max = 3000) { for (let i = 0; i < max && h.g.phase !== ph; i++) h.advance(500); assert.equal(h.g.phase, ph); },
   };
@@ -364,6 +365,124 @@ for (const mode of Object.keys(MODES)) {
   h.g.join('Lea', 'Lea'); assert.equal(h.g.viewFor('Lea').you.role, 'player');
   h.until('end');
   console.log('✓ Chat: Längenlimit, Ratenbegrenzung, doppelte Nachrichten, Verlassen und Zurückkommen');
+}
+// ---------- Auswahl der Flüche ----------
+{
+  for (const s of SCENARIOS) for (const r of s.roles) assert.ok(r.w.length >= 5, `${s.id}/${r.t}: zu wenige naheliegende Wörter`);
+  const hard = {};
+  for (const mode of ['klassisch', 'kette', 'selbst', 'maulwurf', 'einer']) for (const n of [3, 6, 8]) for (let seed = 1; seed <= 60; seed++) {
+    const { h, ids } = lobby(n, seed * 17 + n, { mode, rounds: 1 }), g = h.g, sc = SCENARIOS.find((s) => s.id === g.d.scen);
+    for (const id of ids) {
+      const v = g.d.targets[id], c = g.viewFor(id).curse; if (!v && mode !== 'maulwurf') continue;
+      const near = g.d.opts[id].filter((x) => sc.all.includes(x.o));
+      if (mode !== 'einer') assert.ok(near.length / g.d.opts[id].length >= 0.75, `${mode}/${n}/${sc.id}: nur ${near.length} naheliegende Wörter`);
+      g.d.opts[id].forEach((x, i) => { assert.equal(c.opts[i].bonus, BONUS[x.lv]); assert.equal(x.lv === 2, !sc.all.includes(x.o)); assert.ok(!sc.all.includes(x.r), 'Ersatzwort gehört zum Thema'); });
+      if (mode === 'maulwurf') assert.ok(c.target === null && c.job === null, 'Ziel im Maulwurf-Modus verraten');
+      hard[mode] = (hard[mode] || 0) + g.d.opts[id].filter((x) => x.lv === 2).length;
+    }
+    // Dasselbe Opfer bekommt kein Wort doppelt angeboten
+    const all = ids.filter((x) => g.d.targets[x]).flatMap((x) => g.d.opts[x].map((o) => `${g.d.targets[x]} ${o.o}`));
+    assert.equal(all.length, new Set(all).size, `${mode}/${n}: Wort doppelt`);
+  }
+  assert.ok(Object.values(hard).every((x) => x > 0));
+  // Punkte für schwere Flüche vergibt der Server
+  const { h, ids } = lobby(3, 21, { mode: 'klassisch', rounds: 1 }), me = ids[0], i = h.g.d.opts[me].findIndex((x) => x.lv === 2);
+  for (const id of ids) h.do(id, { t: 'curse', picks: [id === me ? i : 0], lv: 2, bonus: 999 });
+  h.until('chat'); for (const c of h.g.d.curses) say(h, c.v, `Hier: ${c.o}`); h.until('score');
+  assert.equal(h.g.d.gains[me].find((x) => x.l === 'Schwerer Fluch gefallen').p, 50);
+  assert.ok(ids.slice(1).every((id) => !h.g.d.gains[id].some((x) => x.l.includes('Fluch gefallen'))));
+  // „Frech“ nie bei Themen mit Kindern
+  for (let seed = 1; seed <= 150; seed++) { const x = lobby(3, seed * 5, { mode: 'klassisch', cheeky: true }); assert.ok(!SCENARIOS.find((s) => s.id === x.h.g.d.scen).kids); }
+  assert.deepEqual(SCENARIOS.filter((s) => s.kids).map((s) => s.id), ['klassenfahrt', 'schulfest']);
+  console.log('✓ Flüche: mindestens drei von vier naheliegend, Zuschlag vom Server, kein „Frech“ mit Kindern');
+}
+// ---------- Antwortideen ----------
+{
+  let seen = 0;
+  for (const mode of Object.keys(MODES)) for (let seed = 1; seed <= 12; seed++) {
+    const { h, ids } = lobby(4, seed * 23, { mode, rounds: 1 }); chooseAll(h, ids); h.until('chat');
+    for (const c of [...h.g.d.curses]) {
+      say(h, c.v, `Ich kümmere mich um ${word(N(c.o))}`); h.advance(2000);
+      for (const id of [...ids, 'zu', 'tv-1']) {
+        const v = h.g.viewFor(id);
+        if (!ids.includes(id)) { assert.ok(!('lure' in v)); continue; }
+        // Nur aus dem gelesenen Text gerechnet: Mit leeren Fluchlisten kommt dasselbe heraus
+        const keep = h.g.d.curses; h.g.d.curses = []; assert.deepEqual(h.g.lure(id, v.msgs), v.lure); h.g.d.curses = keep;
+        if (id === c.v) assert.equal(v.lure, null, 'eigene Nachricht löst nichts aus');
+        else if (!c.only && typeof c.r === 'string') { assert.equal(v.lure.n, v.msgs.at(-1).n); assert.equal(new Set(v.lure.say).size, 3); assert.ok(v.lure.say.every((t) => countHits(t, N(c.r), N(c.o)) === 1), v.lure.say.join(' / ')); seen++; }
+      }
+    }
+  }
+  assert.ok(seen > 200);
+  // Wer auf den Vorschlag hin gefragt wird, liest sein eigenes Wort und bekommt selbst keinen Vorschlag
+  const { h, ids } = lobby(3, 4, { mode: 'klassisch', rounds: 1 }); chooseAll(h, ids); h.until('chat');
+  const c = h.g.d.curses[0], other = ids.find((x) => x !== c.v);
+  say(h, c.v, `Hier: ${c.o}`); say(h, other, h.g.viewFor(other).lure.say[0], 1);
+  assert.equal(h.g.viewFor(c.v).lure, null); assert.equal(countHits(h.g.viewFor(c.v).msgs.at(-1).t, N(c.r), N(c.o)), 0);
+  console.log('✓ Antwortideen: hängen nur am gelesenen Text, nie an den Flüchen');
+}
+// ---------- Momente ----------
+{
+  let n = 0, react = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const { h, ids } = lobby(3 + (seed % 5), seed * 29, { mode: ['klassisch', 'einer', 'maulwurf'][seed % 3], rounds: 1 }); chooseAll(h, ids); h.until('chat');
+    for (let k = 0; k < 3; k++) for (const c of h.g.d.curses.filter((x) => !x.only)) { say(h, c.v, `Runde ${k} mit ${c.o}`); h.advance(1500); const o = ids.find((x) => x !== c.v); if (k !== 1) say(h, o, `Wieso ${word(N(c.r))}, Teil ${k}?`, h.g.d.n); h.advance(1500); }
+    h.until('reveal'); const ms = h.g.d.moments; n += ms.length;
+    const rows = ms.flatMap((m) => m.lines.map((l) => l.id + l.parts.map((p) => p.t).join('')));
+    assert.equal(rows.length, new Set(rows).size, 'Nachricht steht in zwei Momenten');
+    assert.ok(ms.length >= 2 && ms.length <= 4);
+    for (const m of ms) { const top = m.lines.filter((l) => l.main); assert.equal(top.length, 1); assert.equal(top[0].id, m.id); assert.ok(m.lines.length <= 4); react += m.lines.some((l) => l.id !== m.id && l.parts.some((p) => p.t.includes('Wieso'))); }
+  }
+  assert.ok(react / n > 0.8, `nur ${react} von ${n} Momenten mit Reaktion`);
+  console.log(`✓ Momente: ${n} geprüft, keine Überschneidung, ${react} mit Reaktion`);
+}
+// ---------- Fliegende Reaktionen ----------
+{
+  const { h, ids } = lobby(3, 9, { mode: 'klassisch', rounds: 1 }), sent = () => h.out.filter(([, m]) => m.type === 'fly');
+  assert.equal(h.do('Tim', { t: 'fly', e: FLIES[0] }), false); assert.equal(sent().length, 0, 'nur in der Auflösung');
+  chooseAll(h, ids); h.until('reveal');
+  for (const [id, e] of [['Tim', '<b>'], ['Tim', undefined], ['fremd', FLIES[0]], ['tv-1', FLIES[0]]]) h.do(id, { t: 'fly', e });
+  assert.equal(sent().length, 0);
+  for (let i = 0; i < 20; i++) h.do('Tim', { t: 'fly', e: FLIES[1] });
+  assert.equal(sent().length, 4, 'pro Person höchstens vier je Sekunde'); assert.deepEqual(sent()[0], [null, { type: 'fly', id: 'Tim', e: FLIES[1] }]);
+  h.advance(1100); h.do('zu', { t: 'fly', e: FLIES[2] }); assert.equal(sent().at(-1)[1].id, null, 'Publikum bleibt namenlos'); assert.equal(sent().length, 5);
+  for (let k = 0; k < 40; k++) h.g.join(`p${k}`, `P${k}`, true);
+  for (let k = 0; k < 40; k++) h.do(`p${k}`, { t: 'fly', e: FLIES[0] });
+  assert.equal(sent().length, 5 + 24, 'insgesamt höchstens 25 je Sekunde');
+  console.log('✓ Fliegende Reaktionen: geprüft und gedrosselt');
+}
+// ---------- Alte Spielstände ----------
+// Stand aus Version 3.0 nachgebaut: ohne neuere Felder, dazu Wörter und ein Thema, die es nicht mehr gibt
+{
+  let count = 0;
+  for (const mode of Object.keys(MODES)) for (const broken of [false, true]) for (const ph of ['lobby', 'curse', 'brief', 'chat', 'guess', 'reveal', 'vote', 'score', 'end']) {
+    const { h, ids } = lobby(4, 77, { mode, rounds: 2 });
+    if (ph === 'lobby') h.g.reset();
+    else for (let i = 0; i < 4000 && h.g.phase !== ph; i++) {
+      if (h.g.phase === 'curse') chooseAll(h, ids);
+      else if (h.g.phase === 'chat' && !h.g.d.msgs.length) for (const c of [...h.g.d.curses]) { say(h, c.v, `Ich nehme ${word(N(c.o))}`); h.do(ids.find((x) => x !== c.v), { t: 'react', n: h.g.d.n, e: '😂' }); h.advance(1500); }
+      else h.advance(500);
+    }
+    if (h.g.phase !== ph) { assert.ok(mode === 'blitz', `${mode}: ${ph} nicht erreicht`); continue; } // Blitz kennt weder Fluchwahl noch Raten
+    const old = JSON.parse(JSON.stringify(h.g.toJSON()), function (k, v) { return k === 'lv' ? undefined : v; });
+    if (broken) {
+      old.d.recent = [...(old.d.recent || []), 'gibtsnicht']; old.d.unbekannt = { x: 1 };
+      if (ph !== 'lobby') { old.d.scen = 'gibtsnicht'; old.d.played = ['gibtsnicht']; }
+      if (old.d.curses?.[0]) { old.d.curses[0].o = 'Gibtsnicht'; if (old.d.curses[1]) old.d.curses[1].r = 'Gibtsnicht'; }
+      for (const l of Object.values(old.d.opts || {})) if (l[0]) l[0].o = 'Gibtsnicht';
+      if (old.d.log?.[0]) old.d.log[0].o = 'Gibtsnicht';
+      delete old.d.stats; delete old.d.nudges;
+    }
+    h.load(old, ids); assert.equal(h.g.phase, ph);
+    const look = () => { for (const id of [...ids, 'zu', 'tv-1']) JSON.stringify(h.g.viewFor(id)); assertNoLeak(h, ids, `alt/${mode}/${ph}`); };
+    look();
+    if (ph === 'lobby') { h.g.message('Tim', { t: 'start' }); look(); }
+    if (h.g.phase === 'curse') chooseAll(h, ids);
+    if (h.g.phase === 'chat') { say(h, ids[0], 'Weiter geht es mit dem Auto'); look(); }
+    for (let i = 0; i < 6000 && h.g.phase !== 'end'; i++) { h.advance(500); if (i % 20 === 0) look(); }
+    assert.equal(h.g.phase, 'end', `${mode}/${ph}: alter Stand läuft nicht bis zum Ende`); look(); count++;
+  }
+  console.log(`✓ Alte Spielstände: ${count} geladen und zu Ende gespielt`);
 }
 console.log('Alles grün.');
 process.exit(0);
