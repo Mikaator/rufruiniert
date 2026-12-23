@@ -1,5 +1,5 @@
 // Zielstrebige Bots spielen Opas PC ohne Netz: Sie kennen den kürzesten Klickweg ihrer Aufträge und ziehen ehrlich dorthin.
-// Misst, wie viel gelingt.  node test/opas-pc-simulation.mjs [modus=klassisch,opa] [n=3,4,6,8] [partien=20] [dauer=90] [solo=1]
+// Misst, wie viel gelingt.  node test/opas-pc-simulation.mjs [modus=klassisch,opa] [n=3,4,6,8] [partien=20] [dauer=90] [solo=1] [gegen=0.4] [mit=0.25] [einig=0]
 import { fileURLToPath } from 'node:url';
 import { OpasPC, OS } from '../src/opas-pc/game.js';
 import { MODI } from '../public/opas-pc/system/modi.js';
@@ -63,8 +63,8 @@ class Plan {
   }
 }
 
-export function partie({ modus, n, seed, dauer = 90, solo = false, ruck = true }) {
-  let t = 0; const queue = [], r = zufall(seed), erfolg = { klicks: 0, rucke: 0 };
+export function partie({ modus, n, seed, dauer = 90, solo = false, ruck = true, gegen = 0.4, mit = 0.25, einig = true }) {
+  let t = 0; const queue = [], r = zufall(seed), erfolg = { klicks: 0, rucke: 0, griff: 0, je: {} };
   const g = new OpasPC('SIMU', { rand: zufall(seed * 31 + 7), now: () => t, ticker: () => () => {}, schedule: (ms, fn) => { const j = { at: t + ms, fn }; queue.push(j); return j; }, cancel: (j) => { const i = queue.indexOf(j); if (i >= 0) queue.splice(i, 1); }, emit: () => {} });
   const vor = (ms) => { const end = t + ms; for (;;) { queue.sort((a, b) => a.at - b.at); if (!queue[0] || queue[0].at > end) break; const j = queue.shift(); t = j.at; j.fn(); } t = end; };
   const ids = Array.from({ length: n }, (_, i) => `p${i}`); ids.forEach((id) => g.join(id, id));
@@ -86,7 +86,7 @@ export function partie({ modus, n, seed, dauer = 90, solo = false, ruck = true }
         if (!b.plaene.includes(b.plan)) b.plan = null;
         // wer ein offenes Programm hat, macht dort weiter, sonst meist erst das Kleine
         const vorn = d.pc.wins.filter((w) => !w.min).at(-1)?.id, hier = b.plaene.find((p) => p.cur === vorn);
-        if (hier) b.plan = hier; else b.plan ||= b.plaene[d.achsen || d.lager || d.maulwurf ? 0 : r() < 0.7 ? b.plaene.length - 1 : 0] || null;
+        if (hier) b.plan = hier; else b.plan ||= b.plaene[!einig && d.gruppe.length ? Math.floor(r() * b.plaene.length) : d.achsen || d.lager || d.maulwurf ? 0 : r() < 0.7 ? b.plaene.length - 1 : 0] || null;
         b.z = layers && b.plan ? b.plan.ziel(layers) : null; b.w = (r() - 0.5) * 0.5;
         if (r() < 0.04) b.pause = d.t + 1; // mal kurz abgelenkt
       }
@@ -97,11 +97,18 @@ export function partie({ modus, n, seed, dauer = 90, solo = false, ruck = true }
         const s = d.stoer?.k; // wer aufpasst, zieht passend zur Störung
         if (s === 'spiegel') x = -x; if (s === 'kopf') y = -y; if (s === 'dreh') [x, y] = [y, -x];
         if (s === 'kreisel') { const q = (d.t - d.stoer.seit) * 0.55, c = Math.cos(q), v = Math.sin(q); [x, y] = [x * c + y * v, -x * v + y * c]; }
-        if (ruck && l > 60 && g.message(b.id, { t: 'ruck' })) erfolg.rucke++;
+        if (ruck && l > 60 && g.message(b.id, { t: 'ruck' })) { erfolg.rucke++; erfolg.je[b.id] = (erfolg.je[b.id] || 0) + 1; }
+      }
+      // Ruckt jemand anderes, entscheidet sich jeder einmal je Ruck: dagegenhalten, mitziehen oder weiter am eigenen Ziel ziehen.
+      // Der Maulwurf bremst öfter. Gezogen wird nach dem Faden, den alle sehen, mit etwas Ungenauigkeit.
+      if (d.ruck && d.ruck.wer !== b.id) {
+        if (b.bei !== d.rucke) { b.bei = d.rucke; const q = r(), bremst = b.id === d.maulwurf ? Math.min(1, gegen * 2) : gegen; b.art = q < bremst ? -1 : q < bremst + mit ? 1 : 0; }
+        const v = g.zug[d.ruck.wer];
+        if (b.art && v && (v.x || v.y) && d.t > b.pause && !opa) { const w = Math.atan2(v.y, v.x) + (b.w || 0) * 2; x = Math.cos(w) * b.art; y = Math.sin(w) * b.art; }
       }
       g.message(b.id, { t: 'zug', x, y });
     }
-    g.takt(0.05);
+    if (d.ruck) erfolg.griff += 0.05; g.takt(0.05);
   }
   gehoert = () => {};
   const haupt = Object.values(d.auftrag).map((a) => a.haupt).filter(Boolean), neben = Object.values(d.auftrag).map((a) => a.neben).filter(Boolean);
@@ -110,16 +117,16 @@ export function partie({ modus, n, seed, dauer = 90, solo = false, ruck = true }
 }
 export function messe({ partien = 20, ...o }) {
   const q = Array.from({ length: partien }, (_, i) => partie({ ...o, seed: i * 101 + 13 })), teil = (k) => { const a = q.flatMap((x) => x[k]); return a.length ? a.filter((x) => x[1]).length / a.length : null; };
-  return { haupt: teil('haupt'), neben: teil('neben'), gruppe: teil('gruppe'), klicks: q.reduce((a, x) => a + x.klicks, 0) / partien, rucke: q.reduce((a, x) => a + x.rucke, 0) / partien, q };
+  return { haupt: teil('haupt'), neben: teil('neben'), gruppe: teil('gruppe'), klicks: q.reduce((a, x) => a + x.klicks, 0) / partien, rucke: q.reduce((a, x) => a + x.rucke, 0) / partien, griff: q.reduce((a, x) => a + x.griff, 0) / Math.max(1, q.reduce((a, x) => a + x.rucke, 0)), ohne: q.reduce((a, x) => a + (o.n - Object.keys(x.je).length), 0) / partien / o.n, q };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const a = Object.fromEntries(process.argv.slice(2).map((x) => x.split('='))), pz = (v) => (v === null ? '   –' : `${Math.round(v * 100)} %`.padStart(5));
   const nie = {};
-  for (const modus of (a.modus || Object.keys(MODI).filter((m) => m !== 'frei').join()).split(',')) for (const n of (a.n || '3,4,6,8').split(',').map(Number)) {
+  for (const modus of (a.modus || Object.keys(MODI).join()).split(',')) for (const n of (a.n || '3,4,6,8').split(',').map(Number)) {
     if (n < MODI[modus].min) continue;
-    const m = messe({ modus, n, partien: +(a.partien || 20), dauer: +(a.dauer || 90), solo: a.solo === '1', ruck: a.ruck !== '0' });
-    console.log(`${modus.padEnd(10)} ${n} Leute  Haupt ${pz(m.haupt)}  Neben ${pz(m.neben)}  Liste ${pz(m.gruppe)}  ${m.klicks.toFixed(0)} Klicks, ${m.rucke.toFixed(1)} Rucke, Punkte ${Math.min(...m.q.flatMap((x) => x.punkte))} bis ${Math.max(...m.q.flatMap((x) => x.punkte))}, erwischt ${(m.q.reduce((s, x) => s + x.erwischt, 0) / m.q.length).toFixed(1)}`);
+    const m = messe({ modus, n, partien: +(a.partien || 20), dauer: +(a.dauer || 90), solo: a.solo === '1', ruck: a.ruck !== '0', einig: a.einig !== '0', ...(a.gegen ? { gegen: +a.gegen } : {}), ...(a.mit ? { mit: +a.mit } : {}) });
+    console.log(`${modus.padEnd(10)} ${n} Leute  Haupt ${pz(m.haupt)}  Neben ${pz(m.neben)}  Liste ${pz(m.gruppe)}  ${m.klicks.toFixed(0)} Klicks, ${m.rucke.toFixed(1)} Rucke zu ${m.griff.toFixed(1)} s (${pz(m.ohne)} ohne), Punkte ${Math.min(...m.q.flatMap((x) => x.punkte))} bis ${Math.max(...m.q.flatMap((x) => x.punkte))}, erwischt ${(m.q.reduce((s, x) => s + x.erwischt, 0) / m.q.length).toFixed(1)}`);
     if (a.zeilen) for (const x of m.q.slice(0, +a.zeilen)) console.log(x.zeilen.map((z) => `      ${z.m} ${z.text}${z.n > 1 ? ` (${z.n})` : ''}`).join('\n'), '\n');
     if (a.solo === '1') m.q.forEach((x) => [x.haupt[0], x.neben[0]].filter(Boolean).forEach(([id, ok]) => { (nie[id] ||= [0, 0])[ok ? 0 : 1]++; }));
   }

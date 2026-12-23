@@ -7,10 +7,11 @@ export const MODI = {
   opa: { name: 'Opa kommt rein', satz: 'Wie jeder gegen jeden, aber Opa schaut immer wieder nach. Wer dann noch zieht, wird erwischt.', min: 3, raten: 'auftrag', faeden: 'anonym', ruck: true },
   koop: { name: 'Alle zusammen', satz: 'Eine gemeinsame Liste gegen die Uhr. Jeder kann nur in eine Richtung ziehen, und die Richtungen wechseln.', min: 2, raten: null, faeden: 'namen' },
   wackel: { name: 'Wackelkontakt', satz: 'Jeder gegen jeden, aber das Mauskabel ist kaputt: Mal ist links rechts, mal zieht einer für drei.', min: 3, raten: 'auftrag', faeden: 'anonym', ruck: true },
-  frei: { name: 'Freies Spiel', satz: 'Einfach ausprobieren, auch allein. Eine Wunschliste gibt es dazu, geraten wird nicht.', min: 1, raten: null, faeden: 'namen' },
+  frei: { name: 'Freies Spiel', satz: 'Einfach ausprobieren, auch allein. Eine Wunschliste gibt es dazu, geraten wird nicht.', min: 1, raten: null, faeden: 'namen', ruck: true },
 };
-// Ab fünf Leuten bekommt jeder Tag je Person 15 Sekunden mehr, und wenn Opa stört, nochmal 15
-export const mehrZeit = (leute, modus) => (modus === 'frei' ? 0 : Math.max(0, leute - 4) * 15 + (modus === 'opa' ? 15 : 0));
+// Ab fünf Leuten dauert ein Tag länger: bei eigenen Aufträgen 25 Sekunden je weiterer Person, bei Listen weniger, und wenn Opa stört, etwas mehr.
+// Nicht bei gemeinsamer Liste: Dort wollen (fast) alle dasselbe, mehr Leute brauchen nicht mehr Zeit.
+export const mehrZeit = (leute, modus) => Math.max(0, leute - 4) * ({ frei: 0, koop: 0, lager: 12, maulwurf: 0, opa: 30 }[modus] ?? 25) + (modus === 'opa' ? 20 : 0);
 export const ERBE = (vorn, alle) => (alle > 1 && vorn.length === alle ? (vorn[0].score > 0 ? 'Gleichstand! Jeder erbt ein Stück Mauskabel' : 'Niemand erbt etwas. Opa behält den Computer')
   : vorn.length === 1 ? `${vorn[0].name} erbt den Computer` : vorn.length === 2 ? `${vorn[0].name} und ${vorn[1].name} müssen sich den Computer teilen` : `${vorn.length} Leute streiten sich ums Erbe`);
 export const DAUERN = [60, 90, 120, 180];
@@ -27,3 +28,33 @@ export const STOERUNGEN = {
 };
 export const RICHTUNGEN = { l: 'nur nach links', r: 'nur nach rechts', o: 'nur nach oben', u: 'nur nach unten', lr: 'nur seitlich', ou: 'nur hoch und runter' };
 
+// ---------- Betrüger am Telefon ----------
+export const ANRUF = {
+  blasen: 3,         // selbst geschriebene Sprechblasen je Anruf
+  fern: 15,          // Sekunden Fernhilfe
+  fernMax: 1,        // so oft darf der Anrufer an die Maus
+  zurueck: 8,        // so lange dauert der Anruf bei der echten Firma
+  warumMax: 2,       // so oft darf der Senior nach dem Warum fragen
+  warum: 4,          // Sekunden bis zur Antwort, so lange kann der Anrufer bluffen
+  auflegenAb: 30,    // vorher kann der Senior nicht auflegen
+  wettSchluss: 30,   // so viele Sekunden vor Schluss nimmt niemand mehr Wetten an
+  auszug: 18,        // Zeilen im Mitschnitt
+  zeile: 1100,       // Millisekunden je Zeile im Mitschnitt
+};
+// Tage, bis jeder mindestens einmal angerufen hat, mal Durchgänge
+export const tageFuer = (leute, durch = 1) => Math.max(1, Math.ceil(leute / Math.max(1, Math.floor(leute / 2)))) * durch;
+
+// ---------- Alle Spiele rund um Opas PC ----------
+// MODI oben sind die Spiele mit der gemeinsamen Maus, SPIELE haben eigene Regeln (anruf.js, haus.js).
+export const SPIELE = {
+  anruf: { name: 'Betrüger am Telefon', satz: 'Jeder kommt mal an den Hörer.', min: 2, raten: null },
+  haus: { name: 'Betrüger gegen Familie', satz: 'Unter den Gästen sind verkleidete Betrüger. Die Familie muss sie finden.', min: 2, raten: null },
+  hauskoop: { name: 'Alle gegen den Computer', satz: 'Ihr seid alle Familie. Die Betrüger spielt der Computer.', min: 1, raten: null },
+};
+export const ALLE_MODI = { ...SPIELE, ...MODI };
+export const GRUPPEN = {
+  telefon: { name: 'Betrüger am Telefon', satz: 'Die einen rufen an und lügen, die anderen sitzen als Senioren am eigenen PC. Zwei Bitten sind harmlos, eine ist die Falle.', leute: '2 bis 8', modi: ['anruf'] },
+  haus: { name: 'Opas Geburtstag in 3D', satz: 'Ein Haus voller Gäste, und ein paar davon räumen heimlich die Bude leer.', leute: '1 bis 8', modi: ['haus', 'hauskoop'] },
+  maus: { name: 'Eine Maus für alle', satz: 'Alle ziehen am selben Mauszeiger, und jeder will etwas anderes. Chaos garantiert.', leute: '1 bis 8', modi: Object.keys(MODI) },
+};
+export const gruppeVon = (modus) => Object.keys(GRUPPEN).find((k) => GRUPPEN[k].modi.includes(modus));

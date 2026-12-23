@@ -3,9 +3,9 @@ import { PartyGame, shuffle, pick } from '../party.js';
 import { OS } from './os.js';
 import { neueBeobachtung, beinahe, schaue, schreibe } from './beobachtung.js';
 import { MODI, mehrZeit, DAUERN, RUNDEN, STOERUNGEN } from '../../public/opas-pc/system/modi.js';
-import { TAKT, neuerZeiger, vektor, kraft, ruckkraft, RUCK, bewege, tempo, verweile } from './zeiger.js';
+import { TAKT, neuerZeiger, vektor, kraft, ruckkraft, ruckhalt, zehrung, RUCK, bewege, tempo, verweile } from './zeiger.js';
 import { topf, ziehe, verteile } from './missionen.js';
-import { hoechstens } from './einordnung.js';
+import { hoechstens, listenlaenge } from './einordnung.js';
 import { titel } from './titel.js';
 
 export { OS };
@@ -61,7 +61,7 @@ export class OpasPC extends PartyGame {
   onStart() {
     const m = this.modus;
     if (this.players.length < m.min) throw new Error(`„${m.name}“ geht erst ab ${m.min} Leuten. Ihr seid ${this.players.length}.`);
-    for (const p of this.players) this.d.stats[p.id] = { zug: 0, gegen: 0, treffer: 0, tarn: 0, geschafft: 0, erwischt: 0 };
+    for (const p of this.players) this.d.stats[p.id] = { zug: 0, gegen: 0, treffer: 0, tarn: 0, geschafft: 0, erwischt: 0, mit: 0 };
     this.neuerTag();
   }
   neuerTag() {
@@ -76,12 +76,12 @@ export class OpasPC extends PartyGame {
       d.gruppe = [...gut.map((m) => ({ ...m, lager: 'enkel' })), ...boese.map((m) => ({ ...m, lager: 'halunke' }))];
     } else if (modus === 'maulwurf') {
       d.maulwurf = pick(ids, this.rand);
-      d.gruppe = hole(6, { filter: (m) => m.seite !== 'boese' && m.level <= 2 });
-      const [h] = hole(1, { filter: (m) => m.seite === 'boese', schon: d.gruppe });
+      d.gruppe = hole(listenlaenge(ids.length), { filter: (m) => m.seite !== 'boese' && m.level <= 2 });
+      const [h] = hole(1, { filter: (m) => m.seite === 'boese' && m.level >= 2, schon: d.gruppe });
       d.auftrag[d.maulwurf] = { haupt: h, neben: null };
       d.blick = 14;
     } else if (modus === 'koop' || modus === 'frei') {
-      d.gruppe = hole(6, { filter: (m) => m.level <= 2 && (modus === 'frei' || m.seite !== 'boese') });
+      d.gruppe = hole(modus === 'koop' ? listenlaenge(ids.length) : 6, { filter: (m) => m.level <= 2 && (modus === 'frei' || m.seite !== 'boese') });
       if (modus === 'koop') this.richte();
     } else d.auftrag = verteile(alle, ids, this.rand, d.benutzt);
     if (modus === 'opa') d.opa = { k: 'weg', bis: r2(10 + this.rand() * 8), wen: [] };
@@ -169,14 +169,29 @@ export class OpasPC extends PartyGame {
     return false;
   }
 
-  // Ruck: kurz fast allein ziehen. Immer nur einer, danach lädt er neu.
+  // Ruck: kurz allein lenken. Immer nur einer, danach lädt er neu.
   rucke(id) {
     const d = this.d;
-    if (this.phase !== 'zerren' || !this.modus.ruck || d.ruck || d.t < d.ruckFrei || !(d.t >= (d.ruckAb[id] ?? RUCK.erst))) return false;
+    if (this.phase !== 'zerren' || !this.modus.ruck || d.ruck || d.opa?.k === 'da' || d.t < d.ruckFrei || !(d.t >= (d.ruckAb[id] ?? RUCK.erst))) return false;
     const n = this.players.filter((p) => p.connected).length;
-    d.ruck = { wer: id, bis: r2(d.t + RUCK.dauer) }; d.ruckFrei = r2(d.t + RUCK.dauer + RUCK.pause); d.ruckAb[id] = r2(d.t + RUCK.dauer + RUCK.laden(n));
+    if (n < 2) return false;
+    d.ruck = { wer: id, bis: r2(d.t + RUCK.dauer) }; d.ruckFrei = r2(d.ruck.bis + RUCK.pause(n)); d.ruckAb[id] = r2(d.t + RUCK.dauer + RUCK.laden(n));
     d.rucke++;
     this.emit(null, { type: 'ton', n: 'ruck' });
+    return true;
+  }
+  // Während eines Rucks: Dagegenhalten kostet den Griff Zeit, dafür lädt der eigene Ruck nicht. Mitziehen lädt ihn doppelt so schnell.
+  ruckTakt(vs, dt, n) {
+    const d = this.d, r = d.ruck;
+    if (d.opa?.k === 'da' && this.player(r.wer)?.connected) { r.bis += dt; d.ruckFrei += dt; return false; } // solange Opa schaut, läuft kein Ruck ab
+    const halt = ruckhalt(vs, r.wer), weg = zehrung(halt, n) * dt;
+    r.bis -= weg; d.ruckFrei -= weg; if (r.wer in d.ruckAb) d.ruckAb[r.wer] -= weg;
+    for (const [id, h] of Object.entries(halt)) {
+      d.ruckAb[id] = (d.ruckAb[id] ?? RUCK.erst) - h * dt;
+      const s = d.stats[id]; if (s && h > 0) s.mit = r2((s.mit || 0) + dt);
+    }
+    if (d.t < r.bis && this.player(r.wer)?.connected) return false;
+    d.ruck = null; d.ruckFrei = r2(d.t + RUCK.pause(n));
     return true;
   }
 
@@ -197,8 +212,9 @@ export class OpasPC extends PartyGame {
       const w = this.wirkung(p.id, v);
       if (w.x || w.y) vs.push({ id: p.id, ...w });
     }
-    if (d.ruck && d.t >= d.ruck.bis) { d.ruck = null; gross = true; }
-    const n = this.players.filter((p) => p.connected).length, k = this.verdreht(d.ruck ? ruckkraft(vs, d.ruck.wer) : kraft(vs, this.settings.modus === 'koop' ? n / 3 : vs.length));
+    const n = this.players.filter((p) => p.connected).length;
+    if (d.ruck && this.ruckTakt(vs, dt, n)) gross = true;
+    const k = this.verdreht(d.ruck ? ruckkraft(vs, d.ruck.wer) : kraft(vs, this.settings.modus === 'koop' ? n / 3 : vs.length));
     const st = d.stoer?.k;
     bewege(z, k, dt, { glatt: st === 'eis' ? 0.22 : 1, schwer: st === 'blei' ? 0.45 : 1 });
     const kl = Math.hypot(k.x, k.y);
@@ -225,11 +241,11 @@ export class OpasPC extends PartyGame {
     if (this.phase !== 'zerren') { this.onChange(); return; } // alles geschafft
     if (gross) this.onChange();
 
-    const f = this.faeden(vs), text = JSON.stringify([Math.round(z.x), Math.round(z.y), Math.round(Math.min(1, z.prog) * 100), f]);
+    const f = this.faeden(vs), text = JSON.stringify([Math.round(z.x), Math.round(z.y), Math.round(Math.min(1, z.prog) * 100), f, d.ruck ? Math.max(0, Math.round((d.ruck.bis - d.t) / RUCK.dauer * 100)) : 0]);
     if (text === this.sent && jetzt - this.sentAt < 1000) return;
     this.sent = text; this.sentAt = jetzt;
-    const [x, y, p] = JSON.parse(text);
-    this.emit(null, { type: 'z', x, y, p, f });
+    const [x, y, p, , r] = JSON.parse(text);
+    this.emit(null, { type: 'z', x, y, p, f, ...(r ? { r } : {}) }); // r: wie viel Griff der laufende Ruck noch hat
   }
   // Der Klick lädt beim Ruck schneller. Wird heftig gegeneinander gezogen, lädt er langsam, sonst klickt nur der Zufall.
   flink(vs, kl) {
@@ -282,7 +298,7 @@ export class OpasPC extends PartyGame {
       if (t >= o.bis) {
         if (o.k === 'weg') { d.opa = { k: 'kommt', bis: r2(t + 3.5), wen: [] }; this.emit(null, { type: 'ton', n: 'schritte' }); }
         else if (o.k === 'kommt') { d.opa = { k: 'da', seit: r2(t), bis: r2(t + 5), wen: [] }; this.emit(null, { type: 'ton', n: 'tuer' }); }
-        else d.opa = { k: 'weg', bis: r2(t + 13 + this.rand() * 9), wen: o.wen };
+        else d.opa = { k: 'weg', bis: r2(t + 13 + this.rand() * 9 + Math.max(0, this.players.length - 4) * 4), wen: o.wen }; // zu acht dauert alles länger, also kommt er seltener
         neu = true;
       } else if (o.k === 'da' && t - o.seit > 0.8) {
         const jetzt = this.now();
@@ -310,7 +326,7 @@ export class OpasPC extends PartyGame {
     for (const m of d.gruppe) if (ist(m)) {
       m.fertig = true; neu = true;
       for (const p of this.players) if (!d.lager || d.lager[p.id] === m.lager) this.emit(p.id, { type: 'geschafft', text: m.text });
-      if (this.settings.modus === 'koop' && this.deadline) this.arm(this.deadline - this.now() + 6000); // Zeitbonus
+      if (this.settings.modus === 'koop' && this.deadline) this.arm(this.deadline - this.now() + (d.gruppe.length > 6 ? 3000 : 6000)); // Zeitbonus, bei der langen Liste kleiner
     }
     if (neu && d.gruppe.length && !d.lager && d.gruppe.every((m) => m.fertig) && this.settings.modus !== 'frei') this.weiter();
     return neu;
@@ -359,7 +375,8 @@ export class OpasPC extends PartyGame {
       w.entlarvt[mw] = richtig;
       for (const p of this.players) {
         if (p.id === mw) {
-          gib(p.id, `${offen}-mal erfolgreich sabotiert`, offen * 100);
+          // Je geschaffter Aufgabe zählen bis zu zwei verhinderte. Geht gar nichts, war das kein Kunststück.
+          const zaehlt = Math.min(offen, n * 2, 4); gib(p.id, `${zaehlt}-mal erfolgreich sabotiert`, zaehlt * 100);
           if (d.auftrag[mw]?.haupt?.fertig) { gib(p.id, 'Eigener Auftrag geschafft', 200); d.stats[mw].geschafft += 2; }
           if (richtig.length * 2 < andere) gib(p.id, 'Unerkannt geblieben', 250);
           d.stats[p.id].tarn += andere - richtig.length;
@@ -400,7 +417,7 @@ export class OpasPC extends PartyGame {
       out.achsen = d.achsen; out.opa = d.opa; out.erwischt = d.erwischt;
       out.stoer = d.stoer && { k: d.stoer.k, wer: d.stoer.wer };
       out.blick = d.blickBis > d.t;
-      if (this.modus.ruck) { // Sekunden, bis der eigene Ruck geladen ist. Wer ruckt, erfährt nur die Person selbst
+      if (this.modus.ruck && this.players.length > 1) { // Sekunden, bis der eigene Ruck geladen ist. Wer ruckt, erfährt nur die Person selbst
         out.ruck = d.ruck ? { ich: d.ruck.wer === id, noch: r2(Math.max(0, d.ruck.bis - d.t)) } : null;
         if (role === 'player') out.ruckIn = r2(Math.max(0, Math.max(d.ruckAb[id] ?? RUCK.erst, d.ruckFrei) - d.t));
       }

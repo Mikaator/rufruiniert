@@ -14,6 +14,9 @@ export const KLICKS = { 'mail-fuss-pfarrer': 4, 'mail-gerda-krause': 4, 'mail-ku
 // Wie lang ein Klickweg sein darf, damit er in die Runde passt
 export const hoechstens = (dauer, leute) => (dauer >= 180 ? 99 : dauer >= 120 ? 5 : dauer >= 90 && leute <= 3 ? 4 : 3);
 
+// Gemeinsame Liste: Ab fünf Leuten sind es mehr Aufgaben, sonst haben die meisten nichts zu tun
+export const listenlaenge = (leute) => (leute >= 5 ? 8 : 6);
+
 // Im familienfreundlichen Modus nicht dabei
 export const NICHT_FAMILIE = new Set(['klatsch-tot', 'haus-likoer', 'kegel-freibier', 'kegel-klauen']);
 

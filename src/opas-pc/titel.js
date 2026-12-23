@@ -5,6 +5,7 @@ const LISTE = [
   { t: 'Kommissar Computermaus', s: 'Hat am besten geraten, wer was wollte.', w: (x) => x.treffer, ab: 1 },
   { t: 'Unschuldslamm', s: 'Hat alle am längsten getäuscht.', w: (x) => x.tarn, ab: 1 },
   { t: 'Systemadministrator', s: 'Hat die meisten Aufträge erledigt.', w: (x) => x.geschafft, ab: 1 },
+  { t: 'Rückenwind', s: 'Hat beim Ruck der anderen am meisten mitgezogen.', w: (x) => x.mit, ab: 3 },
   { t: 'Kabelreißer', s: 'Hat am stärksten gezogen.', w: (x) => x.zug, ab: 1 },
   { t: 'Beifahrer', s: 'Hat die Maus kaum berührt.', w: (x) => 1000 - x.zug, ab: 0 },
 ];
@@ -16,7 +17,7 @@ export function titel(players, stats, modus) {
   if (modus !== 'koop' && modus !== 'frei' && vorn.length === 1) nimm(vorn[0], 'Opas Liebling', 'Meiste Punkte. Bekommt das Passwort vererbt.');
   for (const l of LISTE) {
     if (!frei.length) break;
-    const wert = (p) => l.w({ zug: 0, gegen: 0, treffer: 0, tarn: 0, geschafft: 0, erwischt: 0, ...stats[p.id] });
+    const wert = (p) => l.w({ zug: 0, gegen: 0, treffer: 0, tarn: 0, geschafft: 0, erwischt: 0, mit: 0, ...stats[p.id] });
     const best = [...frei].sort((a, b) => wert(b) - wert(a))[0];
     if (wert(best) >= l.ab && wert(best) > 0) nimm(best, l.t, l.s);
   }

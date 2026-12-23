@@ -4,7 +4,8 @@ import { OpasPC, OS } from '../src/opas-pc/game.js';
 import { createOS, W, H } from '../public/opas-pc/os.js';
 import { MODI, ERBE } from '../public/opas-pc/system/modi.js';
 import { titel } from '../src/opas-pc/titel.js';
-import { neuerZeiger, vektor, kraft, bewege, verweile, tempo } from '../src/opas-pc/zeiger.js';
+import { neuerZeiger, vektor, kraft, bewege, verweile, tempo, ruckhalt, zehrung, RUCK } from '../src/opas-pc/zeiger.js';
+import { listenlaenge } from '../src/opas-pc/einordnung.js';
 import { topf, seite } from '../src/opas-pc/missionen.js';
 
 const zufall = (seed) => { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
@@ -131,8 +132,8 @@ function partie(modus, n, seed) {
     assert.equal(new Set(a.map((m) => m.done)).size, a.length, 'zwei Leute mit demselben Ziel');
     if (MODI[modus].raten === 'auftrag') assert.ok(x.ids.every((id) => x.g.d.auftrag[id].haupt && x.g.d.auftrag[id].neben));
     if (modus === 'lager') { const l = Object.values(x.g.d.lager); assert.ok(Math.abs(l.filter((q) => q === 'enkel').length * 2 - n) <= 1); assert.equal(x.g.d.gruppe.length, 10); }
-    if (modus === 'maulwurf') assert.ok(x.g.d.gruppe.length === 6 && x.g.d.auftrag[x.g.d.maulwurf].haupt);
-    if (modus === 'koop') assert.equal(x.g.d.gruppe.length, 6);
+    if (modus === 'maulwurf') { assert.equal(x.g.d.gruppe.length, n >= 5 ? 8 : 6); assert.equal(seite(x.g.d.auftrag[x.g.d.maulwurf].haupt), 'boese'); }
+    if (modus === 'koop') assert.equal(x.g.d.gruppe.length, listenlaenge(n));
     phasen.add(x.g.phase); keinLeck(x); x.neu(); keinLeck(x);
     if (runde === 1) x.ids.forEach((id) => sag(id, { t: 'fertig' })); else x.vor(18000);
     assert.equal(x.g.phase, 'hochfahren'); keinLeck(x); x.neu(); x.vor(7001);
@@ -274,7 +275,29 @@ for (const [modus, m] of Object.entries(MODI)) {
   const x0 = d.z.x = 500; x.t(20, [['p0', -1, 0], ['p1', 1, 0], ['p2', -1, 0], ['p3', -1, 0]]); assert.ok(d.z.x > x0 + 200, 'der Ruck setzt sich gegen drei durch');
   assert.equal(g.viewFor('p1').ruck.ich, true); assert.equal(g.viewFor('p2').ruck.ich, false); assert.ok(!JSON.stringify([g.viewFor('p2').ruck, g.viewFor('tv-1').ruck, g.viewFor('zu').ruck]).includes('p1'), 'niemand erfährt, wer ruckt');
   const f = g.faeden([{ id: 'p1', x: 1, y: 0 }, { id: 'p0', x: 0, y: 1 }]); assert.deepEqual(f.map((q) => [q[2] ?? null, q[3] ?? 0]).sort((a, b) => a[1] - b[1]), [[null, 0], [null, 1]], 'Ruck-Faden bleibt ohne Namen');
-  x.t(65); assert.equal(d.ruck, null); x.t(20); assert.equal(g.message('p1', { t: 'ruck' }), false, 'lädt noch'); assert.equal(g.message('p2', { t: 'ruck' }), true); x.t(100); x.neu(); x.g.takt(0.05); assert.ok(x.g.viewFor('p1').ruckIn > 0, 'Ladezeit übersteht den Neustart');
+  x.t(222); assert.equal(d.ruck, null); x.t(20); assert.equal(g.message('p1', { t: 'ruck' }), false, 'lädt noch'); assert.equal(g.message('p2', { t: 'ruck' }), true); x.t(100); x.neu(); x.g.takt(0.05); assert.ok(x.g.viewFor('p1').ruckIn > 0, 'Ladezeit übersteht den Neustart');
+  // Während eines Rucks: Dagegenhalten kürzt ihn, Mitziehen hebt das auf, und beides wirkt auf den eigenen Ruck
+  {
+    const lauf = (zug) => { const y = start('klassisch', 4), e = y.g.d; y.t(90); assert.equal(y.g.message('p1', { t: 'ruck' }), true); const ab = e.t, vorher = { ...e.ruckAb }; let k = 0; while (e.ruck && k++ < 400) y.t(1, [['p1', k % 80 < 40 ? 1 : -1, 0], ...zug(k % 80 < 40 ? 1 : -1)]); const r = { s: e.t - ab, x: e.z.x, ab: Object.fromEntries(Object.keys(vorher).map((id) => [id, e.ruckAb[id] - vorher[id]])), frei: e.ruckFrei - e.t, mit: e.stats }; assert.equal(e.ruck, null, 'jeder Ruck endet'); y.g.dispose(); return r; };
+    const allein = lauf(() => []), einer = lauf((v) => [['p0', -v, 0]]), alle = lauf((v) => [['p0', -v, 0], ['p2', -v, 0], ['p3', -v, 0]]), patt = lauf((v) => [['p0', -v, 0], ['p2', v, 0]]), quer = lauf(() => [['p0', 0, 1]]);
+    assert.ok(Math.abs(allein.s - RUCK.dauer) < 0.2, 'ungestört die volle Zeit'); assert.ok(einer.s < allein.s - 2, 'auch einer allein bewirkt etwas'); assert.ok(alle.s < einer.s, 'mehr Leute bremsen stärker'); assert.ok(alle.s > 4, 'auch gegen alle bleibt Zeit für ein paar Klicks');
+    assert.ok(Math.abs(patt.s - allein.s) < 0.3, 'ein Helfer hebt einen Bremser auf'); assert.ok(Math.abs(quer.s - allein.s) < 0.2, 'quer ziehen zählt nicht');
+    assert.ok(patt.ab.p0 > 8 && patt.ab.p2 < -8 && patt.ab.p3 === 0, 'Bremser laden nicht, Helfer doppelt'); assert.ok(patt.mit.p2.mit > 8 && !patt.mit.p0.mit);
+    assert.ok(Math.abs(allein.x - alle.x) < 700 && allein.frei > 1, 'danach ziehen erst wieder alle');
+    assert.deepEqual(ruckhalt([{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 1, y: 0 }], 'a'), {}, 'ohne Zug des Ruckers gibt es kein Dagegen');
+    for (const l of [2, 3, 5, 8]) assert.ok(RUCK.dauer / (1 + zehrung(Object.fromEntries(Array.from({ length: l - 1 }, (_, i) => [i, -1])), l)) > 4);
+    // Trennt sich der Rucker, ist die Maus sofort wieder für alle da
+    let y = start('klassisch', 4); y.t(90); y.g.message('p1', { t: 'ruck' }); y.g.leave('p1'); y.t(1); assert.equal(y.g.d.ruck, null); y.g.dispose();
+    // Solange Opa schaut, läuft kein Ruck ab, und keiner fängt an
+    y = start('opa', 3); y.t(90); y.g.message('p1', { t: 'ruck' }); y.g.d.opa = { k: 'da', seit: y.g.d.t, bis: y.g.d.t + 5, wen: [] }; const rest = y.g.d.ruck.bis - y.g.d.t; y.t(60); assert.ok(Math.abs(y.g.d.ruck.bis - y.g.d.t - rest) < 0.02);
+    y.g.d.ruck = null; y.g.d.ruckFrei = 0; assert.equal(y.g.message('p2', { t: 'ruck' }), false); y.g.dispose();
+    y = start('frei', 1); y.t(100); assert.equal(y.g.message('p0', { t: 'ruck' }), false, 'allein braucht es keinen Ruck'); assert.equal(y.g.viewFor('p0').ruckIn, undefined); y.g.dispose();
+  }
+  // Maulwurf: Wenn gar nichts gelingt, ist das kein Verdienst des Maulwurfs
+  for (const [geschafft, soll] of [[0, 0], [1, 200], [2, 400], [3, 300], [6, 0]]) {
+    const y = start('maulwurf', 4); y.g.d.gruppe.forEach((m, i) => { m.fertig = i < geschafft; }); y.g.werte();
+    assert.equal(y.g.d.wertung.posten[y.g.d.maulwurf].filter(([q]) => q.includes('sabotiert')).reduce((s, [, k]) => s + k, 0), soll, `Sabotage bei ${geschafft} geschafften Aufgaben`); y.g.dispose();
+  }
   // Hinweis, wo es losgeht: nur für die eigene Person
   for (const id of x.ids) { const v = x.g.viewFor(id), a = x.g.d.auftrag[id]; assert.equal(v.auftrag.haupt.prog, a.haupt.prog); assert.ok(OS.programs[a.haupt.prog]); const { pc, ...rest } = v; assert.equal(JSON.stringify(rest).split('"prog":').length - 1, 2, 'fremder Hinweis verraten'); }
   // auch ohne Erfolg steht genug im Verlauf, aber ohne Namen
@@ -297,7 +320,7 @@ for (const [modus, m] of Object.entries(MODI)) {
     const x = spiel(5, modus, Math.max(3, m.min)); if (bis !== 'lobby') x.g.message('p0', { t: 'start' });
     for (let i = 0; i < 20 && x.g.phase !== bis && x.g.phase !== 'end'; i++) x.g.weiter();
     if (x.g.phase !== bis) { x.g.dispose(); continue; }
-    const s = JSONkopie(x.g.toJSON()); delete s.d.beob; delete s.d.rucke; x.g.dispose();
+    const s = JSONkopie(x.g.toJSON()); delete s.d.beob; delete s.d.rucke; for (const q of Object.values(s.d.stats)) delete q.mit; if (bis === 'zerren' && m.ruck) { s.d.ruck = { wer: 'p1', bis: s.d.t + 9 }; s.d.ruckFrei = s.d.t + 10; } x.g.dispose();
     x.g = OpasPC.fromJSON(s, x.opts); for (const id of x.ids) x.g.join(id);
     if (bis === 'lobby') x.g.message('p0', { t: 'start' });
     for (let i = 0; i < 30 && x.g.phase !== 'end'; i++) {
@@ -312,7 +335,8 @@ for (const [modus, m] of Object.entries(MODI)) {
 // ---------- Zielstrebige Bots: Es muss auch etwas gelingen ----------
 {
   const { messe } = await import('./opas-pc-simulation.mjs'), k = messe({ modus: 'klassisch', n: 4, partien: 14 });
-  assert.ok(k.haupt >= 0.2 && k.haupt <= 0.6, `Hauptaufträge ${k.haupt}`); assert.ok(k.neben >= 0.45, `Nebenaufträge ${k.neben}`);
+  assert.ok(k.haupt >= 0.45 && k.haupt <= 0.85, `Hauptaufträge ${k.haupt}`); assert.ok(k.neben >= 0.45, `Nebenaufträge ${k.neben}`);
+  const h = messe({ modus: 'klassisch', n: 4, partien: 8, gegen: 1, mit: 0 }); assert.ok(h.haupt >= 0.35, `auch wenn alle immer dagegenhalten, muss etwas gelingen: ${h.haupt}`); assert.ok(k.ohne < 0.15, 'fast jeder kommt zum Rucken');
   ok(`Vier kluge Bots, 90 Sekunden: ${Math.round(k.haupt * 100)} % der Hauptaufträge, ${Math.round(k.neben * 100)} % der Nebenaufträge`);
 }
 console.log('Alles gut.');

@@ -18,13 +18,26 @@ export function kraft(vs, anzahl) {
   const f = 1 / Math.sqrt(Math.max(1, anzahl));
   return { x: vs.reduce((a, v) => a + v.x, 0) * f, y: vs.reduce((a, v) => a + v.y, 0) * f };
 }
-// Ruck: Wer ruckt, zieht für kurze Zeit fast allein. Der Rest zusammen zählt fast nichts mehr.
-export const RUCK = { dauer: 4, pause: 1, erst: 4, laden: (n) => Math.max(12, n * 4) };
-export const RUCK_REST = 0.1;
+// Ruck: Wer ruckt, lenkt allein. Die anderen lenken nicht, entscheiden aber, wie lange der Griff hält (siehe ruckhalt).
+// pause: so lange ziehen danach wieder alle zusammen, bevor der Nächste rucken kann
+export const RUCK = { dauer: 12, pause: (n) => Math.max(1.5, 7 - n), erst: 4, laden: (n) => Math.max(12, (n - 1) * 13), zehrt: 2, hoechstens: 1.5 };
 export function ruckkraft(vs, wer) {
-  const ich = vs.find((v) => v.id === wer), rest = kraft(vs.filter((v) => v.id !== wer), 1), l = Math.max(1, Math.hypot(rest.x, rest.y));
-  return { x: (ich?.x || 0) * 1.15 + rest.x / l * RUCK_REST, y: (ich?.y || 0) * 1.15 + rest.y / l * RUCK_REST };
+  const ich = vs.find((v) => v.id === wer);
+  return { x: (ich?.x || 0) * 1.15, y: (ich?.y || 0) * 1.15 };
 }
+// Wer zieht während eines Rucks mit (1), wer hält dagegen (-1)? Quer ziehen und Loslassen zählen nicht.
+export function ruckhalt(vs, wer) {
+  const ich = vs.find((v) => v.id === wer), l = ich ? Math.hypot(ich.x, ich.y) : 0, out = {};
+  if (l < 0.2) return out;
+  for (const v of vs) {
+    const m = Math.hypot(v.x, v.y); if (v.id === wer || m < 0.2) continue;
+    const c = (v.x * ich.x + v.y * ich.y) / l / m;
+    if (Math.abs(c) >= 0.5) out[v.id] = Math.sign(c);
+  }
+  return out;
+}
+// So viele Sekunden Griff gehen je Sekunde zusätzlich verloren. Helfer heben Bremser auf.
+export const zehrung = (halt, leute) => Math.max(0, Math.min(RUCK.hoechstens, -Object.values(halt).reduce((a, h) => a + h, 0) * RUCK.zehrt / Math.sqrt(Math.max(1, leute - 1))));
 export function bewege(z, k, dt, { glatt = 1, schwer = 1 } = {}) {
   const zieht = Math.hypot(k.x, k.y) > 0.03, r = (zieht ? REIBUNG : STILL) * glatt;
   // exakte Lösung der Bewegung mit Reibung, damit lange Takte nicht überschwingen

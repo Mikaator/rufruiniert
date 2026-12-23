@@ -2,10 +2,16 @@
 import { createParty, $, $$, esc, av, doneList, hostNext, toast, vibrate, isMuted, store, reduceMotion } from '../shared/party.js';
 import { clock } from './os.js';
 import { Schirm, OS, LOGO, icon, hochfahren, herunterfahren } from './system/schirm.js';
-import { MODI, ERBE, mehrZeit, DAUERN, RUNDEN, STOERUNGEN, RICHTUNGEN } from './system/modi.js';
+import { MODI, ALLE_MODI, GRUPPEN, gruppeVon, tageFuer, ERBE, mehrZeit, DAUERN, RUNDEN, STOERUNGEN, RICHTUNGEN } from './system/modi.js';
+import { rundenFuer } from './haus/texte.js';
 import { ton } from './system/toene.js';
 import { teile } from './system/bild.js';
+import { baueTelefon, TITEL as TEL_TITEL } from './anruf.js';
+import { baueHaus, TITEL as HAUS_TITEL } from './haus/spiel.js';
 
+// Spiele mit eigenen Regeln und Bildschirmen (Betrüger am Telefon, Opas Geburtstag)
+let telefon = null, geburtstag = null;
+const eigenes = (S) => [telefon, geburtstag].find((x) => x?.meins(S)) || null;
 const PC_PHASEN = ['hochfahren', 'zerren', 'herunterfahren'];
 const imPC = (S) => PC_PHASEN.includes(S.phase);
 const spielt = (S) => S.you.role === 'player';
@@ -29,11 +35,13 @@ const punkt = (m) => `<li class="${m.fertig ? 'ok' : ''}"><span class="kasten" a
 
 function auftragsliste(S, gross = false) {
   const punkte = (l) => [...l].sort((a, b) => a.fertig - b.fertig).map((m) => aufgabe(m, gross)).join(''), punkt = (m) => aufgabe(m, gross);
+  // Gemeinsame Liste: Das Erste ist bei allen dasselbe und hervorgehoben, damit alle dorthin ziehen
+  const reihum = (l) => punkte(l).replace('<li class="auf "', '<li class="auf dran"');
   if (!spielt(S)) return S.gruppe ? `<h2>Gemeinsame Liste</h2><ul class="liste viele">${punkte(S.gruppe)}</ul>` : '<h2>Du schaust zu</h2><p>Die Aufträge der anderen siehst du am Ende.</p>';
   const a = S.auftrag, m = S.settings.modus;
   if (m === 'lager') return `<h2>${S.lager === 'enkel' ? 'Du bist ein Enkel' : 'Du bist ein Halunke'}</h2><p>${S.lager === 'enkel' ? 'Rettet Opas PC:' : 'Ruiniert Opas PC:'}</p><ul class="liste viele">${punkte(S.gruppe)}</ul>`;
-  if (m === 'maulwurf') return `<h2>${S.maulwurf ? 'Du bist der Maulwurf' : 'Zusammen erledigen'}</h2>${S.maulwurf ? `<p>Verhindere unauffällig die Liste. Nur für dich:</p><ul class="liste geheim">${a?.haupt ? punkt(a.haupt) : ''}</ul><p>Liste der anderen:</p>` : ''}<ul class="liste viele">${punkte(S.gruppe)}</ul>`;
-  if (S.gruppe) return `<h2>${m === 'frei' ? 'Opas Wunschliste' : 'Zusammen erledigen'}</h2><ul class="liste viele">${punkte(S.gruppe)}</ul>`;
+  if (m === 'maulwurf') return `<h2>${S.maulwurf ? 'Du bist der Maulwurf' : 'Zusammen erledigen'}</h2>${S.maulwurf ? `<p>Verhindere ein paar Aufgaben, aber unauffällig: Schaffen die anderen gar nichts, bringt es keine Punkte. Nur für dich:</p><ul class="liste geheim">${a?.haupt ? punkt(a.haupt) : ''}</ul><p>Liste der anderen:</p>` : ''}<ul class="liste viele">${reihum(S.gruppe)}</ul>`;
+  if (S.gruppe) return `<h2>${m === 'frei' ? 'Opas Wunschliste' : 'Zusammen erledigen'}</h2><ul class="liste viele">${m === 'frei' ? punkte(S.gruppe) : reihum(S.gruppe)}</ul>`;
   if (!a?.haupt) return '<h2>Zieh einfach mit</h2>';
   return `<h2>Dein geheimer Auftrag</h2><ul class="liste haupt">${punkt(a.haupt)}</ul>${a.neben ? `<h3>Und nebenbei</h3><ul class="liste">${punkt(a.neben)}</ul>` : ''}`;
 }
@@ -42,12 +50,12 @@ const TIPPS = {
   lager: 'Du weißt nicht, wer noch auf deiner Seite ist. Achte darauf, wohin der Zeiger will.',
   maulwurf: 'Alle 20 Sekunden wird kurz sichtbar, wer wohin zieht.',
   opa: 'Hörst du Schritte, lass sofort los. Wer zieht, wenn Opa schaut, verliert bis zu 50 Punkte.',
-  koop: 'Du kannst nur in eine Richtung ziehen. Redet miteinander! Jede Aufgabe bringt 6 Sekunden.',
+  koop: 'Du kannst nur in eine Richtung ziehen. Redet miteinander! Jede geschaffte Aufgabe bringt Extrazeit.',
   wackel: 'Das Kabel spinnt. Achte auf die Anzeige über dem Bildschirm.',
   frei: 'Halte den Zeiger etwa eine Sekunde auf etwas, dann klickt er.',
 };
 
-const ruckKnopf = (S) => (MODI[S.settings.modus].ruck ? '<button type="button" class="ruck" disabled aria-label="Ruck: vier Sekunden fast allein ziehen"><span></span></button>' : '');
+const ruckKnopf = (S) => (MODI[S.settings.modus].ruck && S.players.length > 1 ? '<button type="button" class="ruck" disabled aria-label="Ruck: bis zu zwölf Sekunden allein lenken"><span></span></button>' : '');
 const opaUndAnsage = () => `<div class="opa" hidden>${OPA}</div>`;
 function pcSeite(S) {
   const zu = !spielt(S), tv = S.you.role === 'tv';
@@ -67,8 +75,8 @@ function pcSeite(S) {
 const OPA = '<svg viewBox="0 0 200 210" aria-hidden="true"><path d="M10 210q4-62 90-62t90 62z" fill="#5d7355"/><path d="M78 150l22 24 22-24v60H78z" fill="#e9e4d4"/><ellipse cx="100" cy="88" rx="56" ry="64" fill="#eebf9c"/><path d="M44 84q-14-4-12 14t16 14zM156 84q14-4 12 14t-16 14z" fill="#e3ab86"/><path d="M45 70q-8-20 6-34 2 18 10 22zM155 70q8-20-6-34-2 18-10 22z" fill="#e8e8e6"/><path d="M58 62q14-14 32-3M110 59q18-11 32 3" stroke="#dcdcd8" stroke-width="9" fill="none" stroke-linecap="round"/><g fill="#dff1f2" fill-opacity=".75" stroke="#40362c" stroke-width="5"><circle cx="76" cy="86" r="19"/><circle cx="124" cy="86" r="19"/></g><path d="M95 86h10" stroke="#40362c" stroke-width="5"/><g fill="#1d1a16"><circle class="auge" cx="78" cy="88" r="5"/><circle class="auge" cx="122" cy="88" r="5"/></g><path d="M100 94q-14 18 0 20 12 0 6-10" fill="#e3a27d"/><path d="M66 124q34-22 68 0-10 10-34 6-24 4-34-6z" fill="#ececea"/><path d="M88 138q12 5 24 0" stroke="#8d4a38" stroke-width="4" fill="none"/></svg>';
 
 function auftragSeite(S) {
-  const zug = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M8 34Q26 30 34 18" stroke="#ffd84a" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="9" cy="34" r="7" fill="#f6f1e4"/><path d="M32 6v24l6-5 4 9 5-2-4-9h8z" fill="#fff" stroke="#111" stroke-width="2"/></svg>', ring = '<svg viewBox="0 0 60 44" aria-hidden="true"><circle cx="28" cy="20" r="16" fill="none" stroke="#22332e" stroke-width="6"/><path d="M28 4a16 16 0 1 1-16 16" fill="none" stroke="#ffd84a" stroke-width="6"/><path d="M26 10v24l6-5 4 9 5-2-4-9h8z" fill="#fff" stroke="#111" stroke-width="2"/></svg>', ruck = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M34 2L14 25h13l-5 17 23-25H31z" fill="#ffd84a" stroke="#22332e" stroke-width="2.5" stroke-linejoin="round"/></svg>';
-  const regeln = `<ol class="regeln"><li>${zug}<span><b>Ziehen</b> Alle ziehen am selben Zeiger.</span></li><li>${ring}<span><b>Stehen bleiben</b> Nach etwa einer Sekunde klickt er.</span></li>${MODI[S.settings.modus].ruck ? `<li>${ruck}<span><b>Ruck</b> Vier Sekunden ziehst du fast allein. Danach lädt er neu.</span></li>` : ''}</ol>`;
+  const zug = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M8 34Q26 30 34 18" stroke="#ffd84a" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="9" cy="34" r="7" fill="#f6f1e4"/><path d="M32 6v24l6-5 4 9 5-2-4-9h8z" fill="#fff" stroke="#111" stroke-width="2"/></svg>', ring = '<svg viewBox="0 0 60 44" aria-hidden="true"><circle cx="28" cy="20" r="16" fill="none" stroke="#22332e" stroke-width="6"/><path d="M28 4a16 16 0 1 1-16 16" fill="none" stroke="#ffd84a" stroke-width="6"/><path d="M26 10v24l6-5 4 9 5-2-4-9h8z" fill="#fff" stroke="#111" stroke-width="2"/></svg>', ruck = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M34 2L14 25h13l-5 17 23-25H31z" fill="#ffd84a" stroke="#22332e" stroke-width="2.5" stroke-linejoin="round"/></svg>', halten = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M4 22h18M56 22H38M14 12L4 22l10 10M46 12l10 10-10 10" fill="none" stroke="#ffd84a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30" cy="22" r="7" fill="#f6f1e4" stroke="#111" stroke-width="2"/></svg>';
+  const regeln = `<ol class="regeln"><li>${zug}<span><b>Ziehen</b> Alle ziehen am selben Zeiger.</span></li><li>${ring}<span><b>Stehen bleiben</b> Nach etwa einer Sekunde klickt er.</span></li>${MODI[S.settings.modus].ruck && S.players.length > 1 ? `<li>${ruck}<span><b>Ruck</b> Bis zu zwölf Sekunden lenkst nur du.</span></li><li>${halten}<span><b>Gegenhalten</b> Kürzt fremde Rucke. Mitziehen lädt deinen schneller.</span></li>` : ''}</ol>`;
   return `<div class="mitte">${zettel(auftragsliste(S, true), 'gross')}<p class="tipp">${TIPPS[S.settings.modus]}</p>${regeln}${spielt(S) ? `<div class="p-actions"><button class="p-btn" id="fertig">Alles klar</button><div id="wer"></div></div>` : '<div id="wer"></div>'}</div>`;
 }
 const zeileHtml = (z) => `<b>${clock(z.m)}</b><span>${esc(z.text)}${z.n > 1 ? ` <small>(${z.n}-mal)</small>` : ''}</span>`;
@@ -118,10 +126,12 @@ function endeSeite(S) {
 let schirm = null, lupe = null, raf = 0, snaps = [], fz = null, puls = 0;
 const zug = { x: 0, y: 0, pad: null, maus: null, tasten: new Set(), zuletzt: '0,0', um: 0 };
 let ganzesBild = false, zettelAuf = false, ruckAb = Infinity, ruckBis = 0, ruckText = '';
+const halt = { neu: 0, um: 0, ist: 0 };
 const kamera = { x: 512, y: 330, um: 0 };
 let gezeigt = -1, bootSchritt = '';
 
 function teardown() {
+  telefon?.teardown(); geburtstag?.teardown();
   cancelAnimationFrame(raf); clearInterval(puls); raf = 0; puls = 0;
   schirm?.ende(); lupe?.ende(); schirm = lupe = null; snaps = []; fz = null;
   zug.pad = zug.maus = null; zug.tasten.clear(); zug.zuletzt = '0,0';
@@ -129,6 +139,7 @@ function teardown() {
 
 function mount(S) {
   if (S.phase === 'lobby') return lobbyMount();
+  const eigen = eigenes(S); if (eigen) return eigen.mount(S);
   if (imPC(S)) { mountPC(S); return; }
   if (S.phase === 'verlauf') { gezeigt = -1; bild(); }
   $('#fertig')?.addEventListener('click', () => P.send({ t: 'fertig', an: !P.S.fertig, expect: P.expect() }));
@@ -173,10 +184,27 @@ function mountPC(S) {
 // Handy: Antippen der Übersicht tauscht Lupe und ganzes Bild
 function wechsleBild() { if ($('.pad')?.offsetParent && matchMedia('(max-width: 899px), (max-height: 560px)').matches) { ganzesBild = !ganzesBild; $('.zimmer').classList.toggle('ganzbild', ganzesBild); } }
 function ruck() { if (P.S?.phase !== 'zerren' || !spielt(P.S) || performance.now() < ruckAb) return; P.send({ t: 'ruck' }); vibrate(30); }
+// Wie viel Griff der laufende Ruck noch hat, in Prozent. Der Server schickt ihn mit dem Zeiger, weil Dagegenhalten ihn verkürzt.
+const griff = () => snaps.at(-1)?.r ?? Math.max(0, Math.min(100, (ruckBis - performance.now()) / 120));
+// Zieht diese Person beim Ruck eines anderen mit (1) oder dagegen (-1)? Dieselbe Regel wie auf dem Server (ruckhalt).
+function meinHalt() {
+  const f = snaps.at(-1)?.f.find((v) => v[3]), l = f ? Math.hypot(f[0], f[1]) : 0, m = Math.hypot(zug.x, zug.y);
+  if (l < 20 || m < 0.2) return 0;
+  const c = (f[0] * zug.x + f[1] * zug.y) / l / m; return Math.abs(c) >= 0.5 ? Math.sign(c) : 0;
+}
+const HALT = { 0: ['Jemand ruckt! Mitziehen oder dagegenhalten?', 'Mitziehen oder dagegenhalten?'], 1: ['Du ziehst mit, dein Ruck lädt schneller', 'Du ziehst mit'], '-1': ['Du hältst dagegen, der Ruck wird kürzer', 'Du hältst dagegen'] };
+function maleHalt(S) {
+  if (!S.ruck) return;
+  $$('.ansage').forEach((an) => an.style.setProperty('--griff', `${griff()}%`));
+  if (S.ruck.ich || !spielt(S)) return;
+  const jetzt = performance.now(), h = meinHalt();
+  if (h !== halt.neu) { halt.neu = h; halt.um = jetzt; }
+  if (halt.ist !== halt.neu && jetzt - halt.um > 200) { halt.ist = halt.neu; ansagen(S); } // kurz warten, sonst flackert der Text
+}
 function maleRuck(S) {
   const bs = $$('.ruck'); if (!bs.length) return;
   const jetzt = performance.now(), rest = Math.max(0, (ruckAb - jetzt) / 1000), ich = S.ruck?.ich && jetzt < ruckBis, fremd = S.ruck && !S.ruck.ich && jetzt < ruckBis;
-  const text = S.phase !== 'zerren' ? 'Ruck' : ich ? 'Zieh!' : rest > 0 ? (rest > 99 ? 'Ruck' : `${Math.ceil(rest)} s`) : 'Ruck!', v = Math.round(ich ? (ruckBis - jetzt) / 40 : 100 - Math.min(100, rest * 6));
+  const text = S.phase !== 'zerren' ? 'Ruck' : ich ? 'Zieh!' : rest > 0 ? (rest > 99 ? 'Ruck' : `${Math.ceil(rest)} s`) : 'Ruck!', v = Math.round(ich ? griff() : 100 - Math.min(100, rest * 6));
   if (`${text}${v}${fremd}` === ruckText) return; ruckText = `${text}${v}${fremd}`;
   bs.forEach((b) => { b.firstElementChild.textContent = text; b.style.setProperty('--v', `${v}%`); b.disabled = S.phase !== 'zerren' || rest > 0; b.classList.toggle('jetzt', !!ich); b.classList.toggle('bereit', S.phase === 'zerren' && !ich && rest <= 0); });
 }
@@ -238,7 +266,7 @@ function bild() {
     kamera.um = jetzt; kamera.x += (fz.x + zug.x * v * lupe.bw / lupe.s - kamera.x) * f; kamera.y += (fz.y + zug.y * v * lupe.bh / lupe.s - kamera.y) * f;
     lupe.bewege(fz, S.players, kamera); schirm.zeigeRahmen(lupe.bw > 10 ? lupe.feld : null); lupe.zeigeZiel(zug.maus);
   }
-  malePad(); maleRuck(S);
+  malePad(); maleRuck(S); maleHalt(S);
 }
 function malePad() {
   const pad = $('#pad'); if (!pad) return;
@@ -276,6 +304,7 @@ function zeigeVerlauf(S) {
 // ---------- Bei jedem Stand ----------
 function live(S) {
   if (S.phase === 'lobby') return;
+  const eigen = eigenes(S); if (eigen) return eigen.live(S);
   const wer = $('#wer'); if (wer) { const h = doneList(S); if (wer.dataset.h !== h) { wer.innerHTML = h; wer.dataset.h = h; } }
   const f = $('#fertig'); if (f) { f.textContent = S.phase === 'raten' ? (S.fertig ? 'Tipps nochmal ändern' : 'Tipps abgeben') : S.fertig ? 'Warte auf die anderen' : 'Alles klar'; f.classList.toggle('ghost', S.fertig); }
   const rt = $('#raten');
@@ -289,12 +318,15 @@ function live(S) {
   const li = $('#auftraege'); if (li) { const h = auftragsliste(S); if (li.dataset.h !== h) { li.innerHTML = h; li.dataset.h = h; } }
   const ha = $('#hande');
   if (ha) { const h = S.players.map((p) => `<li class="${p.connected ? '' : 'off'}">${av(p)}<span>${esc(p.name)}</span>${S.achsen?.[p.id] && S.achsen[p.id] !== 'alle' ? `<small>${RICHTUNGEN[S.achsen[p.id]]}</small>` : S.erwischt?.[p.id] ? `<small>${S.erwischt[p.id]}-mal erwischt</small>` : ''}</li>`).join(''); if (ha.dataset.h !== h) { ha.innerHTML = h; ha.dataset.h = h; } }
-  // Ansage über dem Bildschirm und Text im Zugfeld
+  ansagen(S);
+}
+// Ansage über dem Bildschirm und Text im Zugfeld
+function ansagen(S) {
   let ansage = '', art = '', pad = 'Hier ziehen';
   const wann = S.phase === 'zerren', o = S.opa, s = S.stoer;
   if (wann && S.settings.modus === 'koop' && S.achsen?.[S.you.id]) { const a = S.achsen[S.you.id]; pad = a === 'alle' ? 'Du ziehst in alle Richtungen' : `Du ziehst ${RICHTUNGEN[a]}`; art = `achse a-${a}`; }
   if (wann && s && s.k !== 'normal') { ansage = s.k === 'turbo' ? `${spieler(S, s.wer)?.name || 'Jemand'} ${STOERUNGEN.turbo}` : STOERUNGEN[s.k]; art = 'funke'; if (s.k === 'turbo' && s.wer === S.you.id) pad = 'Du ziehst gerade für drei!'; }
-  if (wann && S.ruck) { ansage = S.ruck.ich ? 'Du ruckst! Zieh!' : 'Jemand ruckt am Kabel!'; art = `${art} funke`; }
+  if (wann && S.ruck) { const h = HALT[halt.ist]; ansage = S.ruck.ich ? 'Du ruckst! Zieh!' : spielt(S) ? h[0] : 'Jemand ruckt am Kabel!'; if (!S.ruck.ich) pad = h[1]; art = `${art} funke griff`; } else halt.ist = halt.neu = 0;
   if (wann && S.blick) { ansage = 'Schaut hin: So ziehen gerade alle'; art = 'blick'; }
   if (wann && o?.k === 'kommt') { ansage = 'Schritte im Flur! Gleich loslassen'; art = 'warn'; pad = 'Gleich loslassen!'; }
   if (wann && o?.k === 'da') { const w = o.wen.map((id) => spieler(S, id)?.name).filter(Boolean); ansage = w.length > 2 ? `Opa hat ${w.length} Leute erwischt!` : w.length ? `Opa hat ${w.join(' und ')} erwischt!` : 'Opa schaut zu. Finger weg!'; art = 'warn'; pad = o.wen.includes(S.you.id) ? 'Erwischt! Das kostet Punkte' : 'Finger weg!'; }
@@ -304,8 +336,9 @@ function live(S) {
 }
 
 function message(m) {
+  if (P.S && eigenes(P.S)?.message(m)) return;
   switch (m.type) {
-    case 'z': snaps.push({ t: performance.now(), x: m.x, y: m.y, p: m.p, f: m.f }); if (snaps.length > 8) snaps.shift(); break;
+    case 'z': snaps.push({ t: performance.now(), x: m.x, y: m.y, p: m.p, f: m.f, r: m.r }); if (snaps.length > 8) snaps.shift(); break;
     case 'pc': if (P.S && P.S.phase === 'zerren') { P.S.pc = m.pc; setzePC(m.pc); } break;
     case 'ton': ton(m.n); break;
     case 'klick': vibrate(22); klick(m); break;
@@ -319,24 +352,31 @@ function klick(m) {
 
 // ---------- Lobby ----------
 const seg = (name, werte, text) => `<div class="seg" role="group" aria-label="${name}">${werte.map((w) => `<button type="button" data-set="${name}" data-wert="${w}">${text(w)}</button>`).join('')}</div>`;
-const lobby = () => `<fieldset class="modi"><legend>Wie wollt ihr spielen?</legend>${Object.entries(MODI).map(([k, m]) => `<button type="button" class="modus" data-set="modus" data-wert="${k}"><b>${m.name}</b><small>${m.min === 1 ? 'auch allein' : `ab ${m.min}`}</small><span>${m.satz}</span></button>`).join('')}</fieldset>
+const lobby = () => `<fieldset class="modi gruppen"><legend>Was wollt ihr spielen?</legend>${Object.entries(GRUPPEN).map(([k, g]) => `<button type="button" class="modus gruppe g-${k}" data-gruppe="${k}"><b>${g.name}</b><small>${g.leute} Leute</small><span>${g.satz}</span></button>`).join('')}</fieldset>
+  <fieldset class="modi" id="untermodi"><legend>Welche Spielart?</legend>${Object.entries(ALLE_MODI).map(([k, m]) => `<button type="button" class="modus" data-set="modus" data-wert="${k}"><b>${m.name}</b><small>${m.min === 1 ? 'auch allein' : `ab ${m.min}`}</small><span>${m.satz}</span></button>`).join('')}</fieldset>
   <div class="einst" id="einst-runden"><h3>Tage bei Opa</h3>${seg('runden', RUNDEN, (n) => n)}</div>
-  <div class="einst"><h3>Zeit an der Maus</h3>${seg('dauer', DAUERN, (n) => (n < 120 ? `${n} s` : `${n / 60} min`))}</div>
+  <div class="einst" id="einst-durch"><h3>Wie oft ruft jeder an?</h3>${seg('durch', [1, 2], (n) => `${n}-mal`)}</div>
+  <div class="einst" id="einst-zeit"><h3 id="zeit-titel"></h3>${seg('dauer', DAUERN, (n) => (n < 120 ? `${n} s` : `${n / 60} min`))}</div>
   <label class="p-check"><input type="checkbox" id="familie"> Familienfreundlich</label><p class="p-small" id="lobbysatz"></p>`;
 function lobbyMount() {
-  $('.p-game')?.addEventListener('click', (e) => { const b = e.target.closest('[data-set]'); if (!b || !P.S.you.isHost) return; const k = b.dataset.set, w = b.dataset.wert; P.send({ t: 'settings', patch: { [k]: k === 'modus' ? w : +w } }); });
+  $('.p-game')?.addEventListener('click', (e) => { const g = e.target.closest('[data-gruppe]'); if (g && P.S.you.isHost && gruppeVon(P.S.settings.modus) !== g.dataset.gruppe) { const modus = GRUPPEN[g.dataset.gruppe].modi[0]; P.send({ t: 'settings', patch: { modus, dauer: modus === 'anruf' ? 120 : 90 } }); return; } const b = e.target.closest('[data-set]'); if (!b || !P.S.you.isHost) return; const k = b.dataset.set, w = b.dataset.wert; P.send({ t: 'settings', patch: { [k]: k === 'modus' ? w : +w } }); });
   $('#familie')?.addEventListener('change', (e) => P.send({ t: 'settings', patch: { familie: e.target.checked } }));
 }
 function lobbyLive(S) {
   const h = S.you.isHost, s = S.settings;
   $$('.p-game [data-set]').forEach((b) => { b.setAttribute('aria-pressed', String(s[b.dataset.set]) === b.dataset.wert); b.disabled = !h; });
   const f = $('#familie'); if (f) { f.checked = s.familie; f.disabled = !h; }
-  const r = $('#einst-runden'); if (r) r.hidden = s.modus === 'frei';
-  const l = $('#lobbysatz'); if (l) l.textContent = `${s.modus === 'frei' ? 'Ein Tag' : s.runden === 1 ? 'Ein Tag' : `${s.runden} Tage`} mit je ${dauer(s.dauer + mehrZeit(S.players.length, s.modus))}.${h ? '' : ' Der Host stellt das ein.'}`;
+  const gruppe = gruppeVon(s.modus), tel = s.modus === 'anruf', geb = gruppe === 'haus';
+  $$('[data-gruppe]').forEach((b) => { b.setAttribute('aria-pressed', b.dataset.gruppe === gruppe); b.disabled = !h; });
+  const u = $('#untermodi'); if (u) u.hidden = GRUPPEN[gruppe].modi.length < 2;
+  $$('[data-set=modus]').forEach((b) => { b.hidden = !GRUPPEN[gruppe].modi.includes(b.dataset.wert); });
+  const du = $('#einst-durch'); if (du) du.hidden = !tel; const zt = $('#zeit-titel'); if (zt) zt.textContent = tel ? 'Zeit am Telefon' : 'Zeit an der Maus';
+  const r = $('#einst-runden'); if (r) r.hidden = s.modus === 'frei' || tel || geb; const ze = $('#einst-zeit'); if (ze) ze.hidden = geb;
+  const l = $('#lobbysatz'), n = tel ? tageFuer(Math.max(2, S.players.length), s.durch) : 0; if (l && geb) { const r3 = rundenFuer(S.players.length, s.modus === 'hauskoop'); l.textContent = `${r3} Runden mit je dreieinhalb Minuten${s.modus === 'haus' ? ', und jeder ist mindestens einmal Betrüger' : ''}.`; } else if (l) l.textContent = tel ? `${n} Runden mit je ${dauer(s.dauer)}, dazwischen tauscht ihr die Rollen.${h ? '' : ' Der Host stellt das ein.'}` : `${s.modus === 'frei' ? 'Ein Tag' : s.runden === 1 ? 'Ein Tag' : `${s.runden} Tage`} mit je ${dauer(s.dauer + mehrZeit(S.players.length, s.modus))}.${h ? '' : ' Der Host stellt das ein.'}`;
 }
 
 // ---------- Startseite ----------
-const hero = () => `<div class="hero"><h1>Opas PC</h1><p>Alle ziehen am selben Mauszeiger, und jeder will etwas anderes.</p>
+const hero = () => `<div class="hero"><h1>Opas PC</h1><p>Betrüger am Telefon, falsche Gäste auf Opas Geburtstag oder alle an derselben Maus.</p>
   <div class="mini" aria-hidden="true"><div class="minimon"><div class="miniglas"><div class="minitb"><b>Virenschutz wirklich löschen?</b></div><i class="ja">Ja</i><i class="nein">Nein</i><i class="weiss">Weiß nicht</i></div></div><svg viewBox="0 0 360 250"><g class="seile"></g><path class="mz" d="M0 0v25l6-5 4 10 5-2-4-10h8z" fill="#fff" stroke="#111" stroke-width="1.800"/></svg>${['🦊', '🐸', '🐙', '🦉'].map((a, i) => `<span class="zieher z${i}">${a}</span>`).join('')}</div></div>`;
 function heroReady() {
   const g = $('.seile'), z = $('.mz'); if (!g) return;
@@ -354,11 +394,13 @@ function heroReady() {
 const TITEL = { auftrag: 'Aufträge', hochfahren: 'Opas PC fährt hoch', zerren: 'Alle an die Maus', herunterfahren: 'Feierabend', verlauf: 'Was heute passiert ist', raten: 'Raten', aufloesung: 'Auflösung', end: 'Schluss für heute' };
 const P = createParty({
   game: 'opas-pc', path: '/opas-pc/', title: 'Opas PC', hero, heroReady,
-  howto: '<li>Jeder bekommt einen geheimen Auftrag für Opas Computer.</li><li>Zieht alle gleichzeitig am Mauszeiger. Eure Kräfte zählen zusammen.</li><li>Bleibt der Zeiger etwa eine Sekunde auf etwas stehen, wird es angeklickt.</li><li>Mit dem Ruck ziehst du vier Sekunden fast allein. Alle sehen, dass jemand ruckt, aber nicht wer. Danach lädt er neu.</li><li>Unter jedem Auftrag steht, bei welchem Programm er beginnt.</li><li>Danach kommt Opas Verlauf ans Licht, und ihr ratet, wer was wollte.</li>',
+  howto: '<li><b>Betrüger am Telefon:</b> Der Anrufer will drei Dinge vom Senior, zwei sind harmlos, eins ist die Falle. Der Senior klickt selbst an seinem eigenen PC und darf zweimal „Warum?“ fragen: Bei der Falle stottern Betrüger meistens, manchmal bluffen sie aber. Danach tauscht ihr.</li><li><b>Opas Geburtstag in 3D:</b> Die Familie rettet die Party und fragt die Gäste aus. Wer etwas anderes sagt als die Gästeliste, ist ein Betrüger. Die Betrüger tragen heimlich Opas Sachen zum Lieferwagen. Tippe an, wohin du willst, deine Figur läuft selbst.</li><li><b>Eine Maus für alle:</b> Alle ziehen am selben Zeiger, und jeder hat einen geheimen Auftrag. Bleibt der Zeiger etwa eine Sekunde stehen, klickt er. Mit dem Ruck lenkst du bis zu zwölf Sekunden allein, die anderen können mitziehen oder dagegenhalten. Am Ende ratet ihr, wer was wollte.</li>',
   lobby, lobbyLive,
-  key: (S) => (S.phase === 'end' ? tagIdx : `${S.settings.modus}`),
-  screen: (S) => (S.phase === 'auftrag' ? auftragSeite(S) : imPC(S) ? pcSeite(S) : S.phase === 'verlauf' ? verlaufSeite(S) : S.phase === 'raten' ? ratenSeite(S) : S.phase === 'aufloesung' ? aufloesungSeite(S) : endeSeite(S)),
+  key: (S) => (eigenes(S) ? eigenes(S).key(S) : S.phase === 'end' ? tagIdx : `${S.settings.modus}`),
+  screen: (S) => (eigenes(S) ? eigenes(S).screen(S) : S.phase === 'auftrag' ? auftragSeite(S) : imPC(S) ? pcSeite(S) : S.phase === 'verlauf' ? verlaufSeite(S) : S.phase === 'raten' ? ratenSeite(S) : S.phase === 'aufloesung' ? aufloesungSeite(S) : endeSeite(S)),
   mount, live, message, teardown,
-  status: (S) => [TITEL[S.phase], S.settings.modus === 'frei' ? MODI.frei.name : `${MODI[S.settings.modus].name}, Tag ${S.round} von ${S.runden}`],
+  status: (S) => [(eigenes(S) && (gruppeVon(S.settings.modus) === 'haus' ? HAUS_TITEL : TEL_TITEL)[S.phase]) || TITEL[S.phase], S.settings.modus === 'frei' ? MODI.frei.name : `${ALLE_MODI[S.settings.modus].name}, ${gruppeVon(S.settings.modus) === 'haus' ? 'Runde' : 'Tag'} ${S.round} von ${S.runden}`],
 });
+geburtstag = baueHaus({ P, ort });
+telefon = baueTelefon({ P, ort, imTelefon: (S) => S.settings.modus === 'anruf' });
 

@@ -23,6 +23,7 @@ const T = {
   funke: () => { noise(0.06, 0.16); noise(0.12, 0.12, 0.1); tone(2600, 0.09, { type: 'sawtooth', vol: 0.03, slide: 0.2 }); },
   geschafft: () => { folge([[659, 0, .14], [784, .1, .14], [1046, .2, .45]]); vibrate([30, 40, 80]); },
   ruck: () => { tone(120, 0.22, { type: 'sawtooth', vol: 0.05, slide: 2.6 }); noise(0.07, 0.12, 0.16); },
+  klingeln: () => { for (let i = 0; i < 2; i++) for (let k = 0; k < 8; k++) tone(k % 2 ? 1480 : 1180, 0.06, { type: 'triangle', vol: 0.07, delay: i * 0.95 + k * 0.06 }); vibrate([180, 200, 180]); },
   zeile: () => { for (let i = 0; i < 4; i++) noise(0.03, 0.045, i * 0.045); },
 };
 export const ton = (n) => (T[n] || T.ding)();
