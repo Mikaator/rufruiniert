@@ -1,5 +1,5 @@
 // Cloudflare Worker: liefert die App aus und verwaltet Räume über Durable Objects.
-import { Game } from './game.js';
+import { GAMES } from './games.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // ohne I und O
 const ROOM_IDLE_MS = 20 * 60 * 1000;
@@ -27,14 +27,20 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/create' && request.method === 'POST') {
+      const kind = url.searchParams.get('game') || 'ruf';
+      if (!Object.hasOwn(GAMES, kind)) return json({ error: 'Dieses Spiel gibt es nicht.' }, 400);
       for (let i = 0; i < 10; i++) {
         const code = newCode();
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-        const res = await stub.fetch(`https://room/init?code=${code}`, { method: 'POST' });
-        if (res.ok) return json({ code });
+        const res = await stub.fetch(`https://room/init?code=${code}&game=${kind}`, { method: 'POST' });
+        if (res.ok) return json({ code, game: kind });
       }
       return json({ error: 'Gerade ist kein Raum frei. Versuch es gleich nochmal.' }, 503);
     }
+
+    // Welches Spiel läuft in diesem Raum? Die Startseite leitet danach weiter.
+    const which = url.pathname.match(/^\/api\/room\/([A-Za-z]{4})$/);
+    if (which) return env.ROOMS.get(env.ROOMS.idFromName(which[1].toUpperCase())).fetch('https://room/which');
 
     const media = url.pathname.match(/^\/(?:api\/photo|api\/avatar|img)\/([A-Za-z]{4})(?:\/[\w-]+)?$/);
     if (media) {
@@ -65,13 +71,22 @@ export class Room {
     // Spielstand aus dem Speicher holen: so überlebt ein Raum Deploys und Neustarts
     state.blockConcurrencyWhile(async () => {
       const saved = await state.storage.get('game');
-      if (saved) this.game = Game.fromJSON(saved, this.gameOpts());
+      if (saved) this.setGame(GAMES[saved.kind || 'ruf'].fromJSON(saved, this.gameOpts()), saved.kind || 'ruf');
     });
   }
 
   gameOpts() {
-    return { onChange: () => this.broadcast() };
+    return {
+      onChange: () => this.broadcast(),
+      emit: (id, payload) => {
+        const text = JSON.stringify(payload);
+        for (const [ws, sid] of this.sockets) {
+          if (id === null || sid === id) try { ws.send(text); } catch { /* Verbindung schon zu */ }
+        }
+      },
+    };
   }
+  setGame(game, kind) { this.game = game; this.kind = kind; }
 
   // Gebündelt speichern, damit nicht jeder Tastendruck einen Schreibvorgang auslöst
   persist() {
@@ -84,6 +99,7 @@ export class Room {
 
   async wipe() {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.game?.dispose?.(); // laufende Takte anhalten
     this.game = null;
     this.photos.clear();
     await this.state.storage.deleteAll();
@@ -106,11 +122,17 @@ export class Room {
     if (url.pathname === '/init') {
       if (this.game) return new Response('belegt', { status: 409 });
       await this.wipe();
-      this.game = new Game(url.searchParams.get('code'), this.gameOpts());
+      const kind = url.searchParams.get('game') || 'ruf';
+      this.setGame(new GAMES[kind](url.searchParams.get('code'), this.gameOpts()), kind);
       await this.state.storage.put('game', this.game.toJSON());
       this.armIdle();
       return new Response('ok');
     }
+
+    if (url.pathname === '/which') return this.game ? json({ game: this.kind }) : json({ error: 'Diesen Raum gibt es nicht (mehr). Prüf den Code.' }, 404);
+
+    // Fotos und Profilbilder gibt es nur bei Ruf Ruiniert
+    if (this.kind !== 'ruf' && request.method === 'POST') return json({ error: 'Das geht in diesem Spiel nicht.' }, 409);
 
     const upload = url.pathname.match(/^\/api\/photo\/([A-Za-z]{4})$/);
     if (upload && request.method === 'POST') {
@@ -178,7 +200,8 @@ export class Room {
 
     server.addEventListener('message', (ev) => this.onMessage(server, ev.data));
     const closed = () => this.onClose(server);
-    server.addEventListener('close', closed);
+    // Schließen bestätigen, sonst bleibt die Verbindung beim Client halb offen
+    server.addEventListener('close', () => { try { server.close(1000); } catch { /* schon zu */ } closed(); });
     server.addEventListener('error', closed);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -208,7 +231,10 @@ export class Room {
       } else {
         const id = this.sockets.get(ws);
         if (!id) return;
-        switch (msg.t) {
+        if (msg.t === 'close') { g.requireHost(id); this.closeRoom(); return; }
+        if (msg.t === 'kick') this.kick(g, id, msg.playerId);
+        else if (this.kind !== 'ruf') { if (g.message(id, msg) === false) return; }
+        else switch (msg.t) {
           case 'settings': g.updateSettings(id, msg.patch || {}); break;
           case 'start': g.start(id); break;
           case 'submit':
@@ -253,20 +279,6 @@ export class Room {
           case 'declinenext': g.declineNext(id); break;
           case 'addq': g.addQuestion(id, msg.text); break;
           case 'delq': g.removeQuestion(id, msg.qid); break;
-          case 'close':
-            g.requireHost(id);
-            this.closeRoom();
-            return;
-          case 'kick':
-            if (g.kick(id, msg.playerId)) {
-              for (const [sock, sid] of this.sockets) {
-                if (sid !== msg.playerId) continue;
-                this.send(sock, { type: 'error', fatal: true, code: 'kicked', msg: 'Der Host hat dich aus dem Raum entfernt.' });
-                this.sockets.delete(sock);
-                try { sock.close(4001, 'kicked'); } catch { /* schon zu */ }
-              }
-            }
-            break;
           default: return;
         }
       }
@@ -275,6 +287,16 @@ export class Room {
       return;
     }
     this.broadcast();
+  }
+
+  kick(g, id, playerId) {
+    if (!g.kick(id, playerId)) return;
+    for (const [sock, sid] of this.sockets) {
+      if (sid !== playerId) continue;
+      this.send(sock, { type: 'error', fatal: true, code: 'kicked', msg: 'Der Host hat dich aus dem Raum entfernt.' });
+      this.sockets.delete(sock);
+      try { sock.close(4001, 'kicked'); } catch { /* schon zu */ }
+    }
   }
 
   onClose(ws) {

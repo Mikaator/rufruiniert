@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node test/simulate.mjs && node test/room.mjs"
+    "test": "node test/simulate.mjs && node test/room.mjs && node test/party.mjs && node test/opas-pc-programme.mjs && node test/opas-pc.mjs && node test/autokorrektur.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

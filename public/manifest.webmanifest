@@ -1,10 +1,9 @@
 {
-  "name": "Ruf Ruiniert",
-  "short_name": "Ruf Ruiniert",
-  "description": "Partyspiel fürs Handy: Eure Antworten in einem neuen, peinlichen Zusammenhang.",
+  "name": "Partyspiele",
+  "short_name": "Partyspiele",
+  "description": "Drei Partyspiele für 3 bis 8 Leute: Ruf Ruiniert, Autokorrektur und Opas PC.",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#3423E8",
   "theme_color": "#3423E8",
   "lang": "de",

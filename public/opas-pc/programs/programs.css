@@ -1,0 +1,120 @@
+/* Aussehen der Programme. Nur eigene Klassen: prg-teile-* (gemeinsam) und prg-<id>-* */
+.prg-teile-grund { background: #ece9e0; }
+.prg-teile-k { font-size: 15px; }
+.prg-teile-t { font-size: 15px; line-height: 1.2; white-space: nowrap; color: #16201f; }
+.prg-teile-t.k-text > span { white-space: nowrap; text-overflow: ellipsis; }
+.prg-teile-umbruch.k-text > span { white-space: normal; }
+.prg-teile-fett { font-weight: 700; } .prg-teile-gross { font-size: 21px; font-weight: 700; color: #17405e; }
+.prg-teile-mitte { justify-content: center; text-align: center; } .prg-teile-rechts { justify-content: flex-end; text-align: right; }
+.prg-teile-grau { color: #63625a; } .prg-teile-weiss { color: #fff; } .prg-teile-blau { color: #1c4f9c; } .prg-teile-rot { color: #b3170c; font-weight: 700; } .prg-teile-gruen { color: #14682a; font-weight: 700; }
+.prg-teile-gruppe { border: 1px solid #a9a58f; border-radius: 4px; box-shadow: inset 1px 1px 0 #fff, 1px 1px 0 #fff; }
+.prg-teile-gruppentitel { background: #ece9e0; color: #1b4a7a; padding: 0 4px; width: auto !important; }
+.prg-teile-karte { background: #fbfaf4; border: 1px solid #7a979c; } .prg-teile-karte ~ .prg-teile-gruppentitel { background: #fbfaf4; }
+.prg-teile-status { background: #ece9e0; border-top: 1px solid #a9a58f; box-shadow: inset 0 1px 0 #fff; }
+.prg-teile-statusfeld { border: 1px solid; border-color: #aca899 #fff #fff #aca899; padding: 0 6px; color: #33322b; }
+.prg-teile-leiste { background: linear-gradient(#f8f7f0, #dfdbc8); border-bottom: 1px solid #aca899; }
+.prg-teile-wz { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid transparent; border-radius: 3px; font-size: 15px; line-height: 1.1; white-space: nowrap; }
+.prg-teile-wz.k-art > svg { width: 27px; height: 27px; flex: none; } .prg-teile-wz.prg-teile-aus { filter: grayscale(1); opacity: .5; }
+.prg-teile-kopf { background: linear-gradient(#fbfaf5, #dcd8c6); border: 1px solid #b9b59f; }
+.prg-teile-liste { background: #fff; border: 1px solid #7a979c; } .prg-teile-rollbahn { background: #e4e1d2; } .prg-teile-rollknauf { background: linear-gradient(90deg, #fff, #c9c5b2); border: 1px solid #7a979c; border-radius: 2px; }
+.prg-teile-zeile { font-size: 15px; } .prg-teile-an, .k-row.prg-teile-an { background: #1d6e7a; color: #fff; }
+.prg-teile-menue { background: #ece9e0; border-bottom: 1px solid #cfcbb8; } .prg-teile-mt { justify-content: center; } .prg-teile-mt-an { background: #1d6e7a; color: #fff; }
+.prg-teile-menuekasten { background: #fff; border: 1px solid #6d6b5e; box-shadow: 3px 3px 5px rgba(0,0,0,.35); } .prg-teile-mp { padding: 0 14px 0 26px; } .prg-teile-mp.prg-teile-aus { color: #96938a; }
+.prg-teile-gedrueckt.k-button { background: #c9d9ee; border-color: #17407a; box-shadow: inset 2px 2px 3px rgba(0,0,0,.25); font-weight: 700; }
+.prg-teile-haupt.k-button { border: 2px solid #1c4f9c; font-weight: 700; } .prg-teile-haupt.k-button.off { border-color: #bab6a8; }
+.prg-teile-strich { background: #aca899; }
+
+/* Opas Post */
+.prg-mail-blatt { background: #fffefa; border: 1px solid #7a979c; } .prg-mail-text { font: 16px/1.25 'Courier New', monospace; font-weight: 700; color: #2a2a35; }
+.prg-mail-foto { border: 3px solid #fff; outline: 1px solid #8a8778; background: #fff; } .prg-mail-foto-an { border-color: #e07a1c; outline-color: #e07a1c; } .prg-mail-adr { border-bottom: 1px solid #ddd9c6; }
+
+/* Netzgucker */
+.prg-netz-lesez { justify-content: center; border: 1px solid #b9b59f; border-bottom: 0; border-radius: 4px 4px 0 0; background: #e9e6d6; color: #1b3f8a; } .prg-netz-lesez-an { background: #fff; font-weight: 700; }
+.prg-netz-balken0 { background: linear-gradient(90deg, #ff5fb0, #ffd23a); } .prg-netz-balken1 { background: linear-gradient(90deg, #4be0c0, #7a8cff); } .prg-netz-balkentext { font-weight: 700; color: #3a0a3a; }
+.prg-netz-seite { background: #fff; } .prg-netz-s-start { background: #e6f1fb; } .prg-netz-s-auktion { background: #fff8e2; } .prg-netz-s-news { background: #fbfaf5; } .prg-netz-s-koch { background: #fff0e2; }
+.prg-netz-s-gewinn { background: repeating-conic-gradient(from 0deg at 50% 45%, #ffe92e 0 15deg, #ff9d1e 15deg 30deg); } .prg-netz-s-wetter { background: linear-gradient(#bfe0f2, #eef8ea); } .prg-netz-s-kegel { background: #d9ecd0; }
+.prg-netz-h1 { font: 700 23px/1.2 Georgia, serif; color: #14335e; } .prg-netz-link { color: #0b2fd0; text-decoration: underline; }
+.prg-netz-logo { font: 700 34px/1 Georgia, serif; color: #1a5fa8; } .prg-netz-logo2 { font: italic 700 36px/1 Georgia, serif; color: #2c8a3a; } .prg-netz-logo3 { font: 700 29px/1 Georgia, serif; color: #a8371a; } .prg-netz-logo4 { font: italic 700 34px/1 Georgia, serif; color: #b3470c; } .prg-netz-zeitung { font: 700 34px/1 'Times New Roman', serif; color: #111; }
+.prg-netz-kachel { background: #fff; border: 2px solid #7fb0dc; border-radius: 6px; } .prg-netz-kasten { background: #fff; border: 1px solid #a9a58f; } .prg-netz-suchzeile { color: #0b2fd0; border-bottom: 1px solid #dde6dd; }
+.prg-netz-werbung { background: #d8001f; border: 6px dashed #ffef3a; } .prg-netz-werbetext { font-size: 21px; font-weight: 700; color: #fff; text-align: center; justify-content: center; padding: 14px; } .prg-netz-werbetext.k-text > span { white-space: normal; }
+.prg-netz-gewinn { background: #fff; border: 8px double #d8001f; } .prg-netz-gewinnt { font: 700 26px/1.1 Georgia, serif; color: #d8001f; justify-content: center; text-align: center; } .prg-netz-lauf { font-weight: 700; color: #a30078; justify-content: center; font-size: 17px; }
+.prg-netz-riesig.k-button { font-size: 25px; font-weight: 700; color: #fff; background: linear-gradient(#ff5a3a, #b30010); border: 3px solid #ffef3a; animation: prg-netz-puls .7s infinite alternate; } .prg-netz-winzig.k-button { background: #f4f0dd; color: #6b675a; border-color: #c9c4ae; }
+.prg-netz-popup { background: #fff7c2; border: 3px solid #1c4f9c; box-shadow: 6px 6px 0 rgba(0,0,0,.35); } .prg-netz-popupkopf { background: linear-gradient(90deg, #1c4f9c, #7fb0ec); } .prg-netz-poptext { font-size: 18px; font-weight: 700; justify-content: center; } .prg-netz-blink { animation: prg-netz-blinken 1s steps(2) infinite; }
+.prg-netz-stern.k-button { font-size: 24px; color: #d08a00; } .prg-netz-gross { font: 700 40px/1 Georgia, serif; color: #14335e; }
+@keyframes prg-netz-blinken { 50% { filter: hue-rotate(50deg) brightness(1.25); } } @keyframes prg-netz-puls { to { transform: scale(1.04); } }
+
+/* Kreiskasse */
+.prg-bank-kopf { background: linear-gradient(#8e1f2b, #6a1420); } .prg-bank-name { font: 700 26px/1 Georgia, serif; color: #ffe9b8; } .prg-bank-stand { font-size: 24px; font-weight: 700; color: #c9f5b8; justify-content: flex-end; } .prg-bank-minus { color: #ffc0a8; }
+.prg-bank-zeile { background: #fff; border-bottom: 1px solid #ddd9c6; } .prg-bank-schein { background: #fff1e6; border: 2px solid #d9764a; }
+
+/* Modem, Drucker, Virenwächter */
+.prg-modem-titel { font-size: 20px; font-weight: 700; } .prg-drucker-blatt { border: 2px solid #fff; }
+
+/* Fotoalbum */
+.prg-fotos-streifen { background: #3c3029; } .prg-fotos-tisch { background: #6b5140 repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 2px, transparent 2px 9px); } .prg-fotos-rahmen { background: #fffdf4; box-shadow: 4px 5px 10px rgba(0,0,0,.5); }
+.prg-fotos-klein { border: 4px solid #fffdf4; background: #fffdf4; } .prg-fotos-an { border-color: #ffb03a; } .prg-fotos-gross > svg { background: transparent; } .prg-fotos-titel { font: italic 700 22px/1 Georgia, serif; color: #fff3da; justify-content: center; }
+.prg-fotos-d1 > svg { transform: rotate(90deg) scale(.75); } .prg-fotos-d2 > svg { transform: rotate(180deg); } .prg-fotos-d3 > svg { transform: rotate(270deg) scale(.75); }
+
+/* Systemsteuerung */
+.prg-system-seite { background: linear-gradient(#d3e0f3, #a9c0e2); } .prg-system-punkt.on { border-radius: 5px; } .prg-system-tapete { border: 3px solid #fff; outline: 1px solid #77756a; } .prg-system-an { border-color: #e07a1c; outline: 2px solid #e07a1c; }
+.prg-system-maus { background: #fff; border: 3px solid #fff; outline: 1px solid #77756a; padding: 16px; } .prg-system-an.prg-system-maus { border-color: #e07a1c; } .prg-system-jahr { font: 700 44px/1 Georgia, serif; justify-content: center; background: #fff; border: 1px solid #7a979c; }
+
+/* Opas Dateien */
+.prg-dateien-unten { background: #e3ebf6; border-top: 1px solid #7a979c; } .prg-dateien-zettel { background: #fffef0; border: 2px solid #1d6e7a; box-shadow: 6px 6px 10px rgba(0,0,0,.4); } .prg-dateien-zettelkopf { background: linear-gradient(90deg, #1d6e7a, #5fb9c2); } .prg-dateien-text { font: 700 16px/1.25 'Courier New', monospace; }
+
+/* Maulwurfsfeld */
+.prg-minen-kopf { background: #c8c4b2; border: 2px solid; border-color: #8a8778 #fff #fff #8a8778; } .prg-minen-anzeige { background: #1c0b08; color: #ff3b26; font: 700 32px/1 'Courier New', monospace; justify-content: center; border: 2px solid #555; }
+.prg-minen-modus { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 700; background: #ece9e0; border: 2px solid; border-color: #fff #8a8778 #8a8778 #fff; } .prg-minen-modus.k-art > svg { width: 32px; height: 32px; } .prg-minen-modus-an { background: #d9efc4; border-color: #4d7a22; }
+.prg-minen-rand { background: #6d8a3c; border: 3px solid; border-color: #55701f #cfe0a4 #cfe0a4 #55701f; } .prg-minen-zu { background: #8fbf5a; border: 3px solid; border-color: #c8ea9c #5a8230 #5a8230 #c8ea9c; } .prg-minen-auf { background: #d9b98a; border: 1px solid #b08d5a; justify-content: center; font-weight: 700; font-size: 21px; } .prg-minen-bumm { background: #e8573a; }
+.prg-minen-z1 { color: #1435c8; } .prg-minen-z2 { color: #0d6b1c; } .prg-minen-z3 { color: #c0141a; } .prg-minen-z4, .prg-minen-z5, .prg-minen-z6, .prg-minen-z7, .prg-minen-z8 { color: #6a1072; }
+
+/* Patience */
+.prg-karten-tisch { background: #1f6b3a radial-gradient(circle at 50% 40%, #2c8a4c, #17532c); } .prg-karten-platz { border: 2px solid rgba(255,255,255,.45); border-radius: 7px; color: rgba(255,255,255,.5); font-size: 44px; justify-content: center; } .prg-karten-info { color: #e6f6da; } .prg-karten-sieg { background: #fffbe0; border: 5px double #c8901a; } .prg-karten-siegt { font: 700 34px/1 Georgia, serif; color: #a8371a; justify-content: center; }
+
+/* Malkasten */
+.prg-malen-rahmen { background: #8a8778; } .prg-malen-wz, .prg-malen-st { border-color: #b9b59f; background: #f8f7f0; } .prg-malen-wz-an { background: #ffe2a8; border: 2px solid #c06a10; font-weight: 700; } .prg-malen-st.k-art > svg { width: 34px; height: 34px; }
+.prg-malen-topf { border: 2px solid; border-color: #77756a #fff #fff #77756a; } .prg-malen-topf-an { border: 3px solid #000; outline: 2px solid #ffb03a; outline-offset: -5px; }
+.prg-malen-f0 { background: #111111; } .prg-malen-f1 { background: #ffffff; } .prg-malen-f2 { background: #d8262c; } .prg-malen-f3 { background: #f08a1d; } .prg-malen-f4 { background: #f7d727; } .prg-malen-f5 { background: #3d9b3a; } .prg-malen-f6 { background: #2f7fd0; } .prg-malen-f7 { background: #7b3fa0; } .prg-malen-f8 { background: #ff8fc0; } .prg-malen-f9 { background: #8a5a2c; } .prg-malen-f10 { background: #9a9a9a; } .prg-malen-f11 { background: #59d6d0; }
+
+/* Schreibstube */
+.prg-brief-tisch { background: #9a9788; } .prg-brief-blatt { background: #fff; box-shadow: 4px 4px 8px rgba(0,0,0,.4); }
+.prg-brief-absatz { font-size: 20px; padding: 0 12px; border: 1px dashed transparent; } .prg-brief-absatz.k-text > span { white-space: normal; } .prg-brief-offen { border-color: #1d6e7a; background: #e4f2f2; } .prg-brief-gross { font-size: 28px; line-height: 1.05; }
+.prg-brief-amt { font-family: 'Times New Roman', serif; } .prg-brief-schnoerkel { font-family: 'Monotype Corsiva', 'Apple Chancery', 'Lucida Handwriting', cursive; font-style: italic; } .prg-brief-comic { font-family: 'Comic Sans MS', 'Chalkboard SE', cursive; } .prg-brief-maschine { font-family: 'Courier New', monospace; font-weight: 700; }
+.prg-brief-blase { background: #fffcd6; border: 2px solid #b8a23c; border-radius: 10px; } .prg-brief-wahl.k-row { white-space: normal; line-height: 1.12; border-bottom: 1px solid #ddd9c6; } .prg-brief-wipp > svg { animation: prg-brief-wippen 2.4s ease-in-out infinite; } .prg-brief-tanz > svg { animation: prg-brief-tanzen .5s ease-in-out infinite alternate; }
+@keyframes prg-brief-wippen { 50% { transform: rotate(4deg); } } @keyframes prg-brief-tanzen { from { transform: rotate(-16deg) translateY(0); } to { transform: rotate(16deg) translateY(-6px); } }
+
+/* Haushaltsbuch */
+.prg-haus-blatt { background: #fff; border: 1px solid #7a979c; } .prg-haus-kopf { background: linear-gradient(#f3f1e6, #d9d5c2); border: 1px solid #b9b59f; justify-content: center; } .prg-haus-zelle { border: 1px solid #cfd9d2; border-width: 0 1px 1px 0; padding: 0 8px; background: #fff; } .prg-haus-titel { background: #d6ead0; font-weight: 700; } .prg-haus-zahl { justify-content: flex-end; font-variant-numeric: tabular-nums; } .prg-haus-geheim { background: #ffe3e0; } .prg-haus-an { border: 3px solid #14682a; }
+.prg-haus-f0 { background: #4a6fae; } .prg-haus-f1 { background: #5a9a3a; } .prg-haus-f2 { background: #e8b423; } .prg-haus-f3 { background: #8a4f24; } .prg-haus-f4 { background: #26375f; } .prg-haus-f5 { background: #d9738c; } .prg-haus-f6 { background: #d8402e; } .prg-haus-f7 { background: #333; }
+
+/* Musiktruhe */
+.prg-musik-gehaeuse { background: linear-gradient(#7a4a25, #54300f); } .prg-musik-anzeige { background: #10240f; border: 3px solid; border-color: #2b1608 #b98a56 #b98a56 #2b1608; } .prg-musik-titel { color: #8dff6a; font: 700 21px/1.1 'Courier New', monospace; } .prg-musik-klein { color: #6fdc55; font: 700 16px/1.1 'Courier New', monospace; } .prg-musik-balken { background: linear-gradient(#ff5a2a, #ffe03a 35%, #58e03a); }
+.prg-musik-hupf { transform-origin: bottom; animation: prg-musik-hupfen .35s ease-in-out infinite alternate; } .prg-musik-taste { background: linear-gradient(#f6ecd6, #cdb88c); border-color: #3d200b; } .prg-musik-taste-an { background: #ffd23a; } @keyframes prg-musik-hupfen { to { transform: scaleY(.72); } }
+
+/* Klatschfunk */
+.prg-klatsch-liste { background: #eaf6dc; border-right: 1px solid #9fc47a; } .prg-klatsch-kopf { background: linear-gradient(#cdeab0, #a5d078); border: 1px solid #7aa84c; } .prg-klatsch-verlauf { background: #fff; border: 1px solid #7aa84c; } .prg-klatsch-ich { color: #1c3f9c; } .prg-klatsch-er { color: #a8280c; font-weight: 700; }
+.prg-klatsch-schirm { background: #18201a; } .prg-klatsch-klingel { color: #d9ffb8; font-size: 22px; justify-content: center; animation: prg-klatsch-ruettel .2s infinite alternate; } .prg-klatsch-selbst { border: 3px solid #fff; } .prg-klatsch-name { background: rgba(0,0,0,.6); color: #fff; padding: 0 8px; width: auto !important; } .prg-klatsch-rot.k-button { background: linear-gradient(#f0644e, #b3170c); color: #fff; font-weight: 700; }
+@keyframes prg-klatsch-ruettel { to { transform: translateX(3px); } }
+
+/* Opas Termine */
+.prg-kal-tag { justify-content: center; background: #cc3a2e; color: #fff; font-weight: 700; border-radius: 4px 4px 0 0; } .prg-kal-so { background: #8e1f2b; } .prg-kal-tag-an { background: #1d6e7a; } .prg-kal-spalte { background: #fffef6; border: 1px solid #b9b59f; } .prg-kal-spalte-an { background: #e4f2f2; border: 2px solid #1d6e7a; }
+.prg-kal-termin { background: #fff3b0; border: 1px solid #c8ad3a; border-radius: 3px; padding: 0 2px; line-height: 1.1; } .prg-kal-termin-an { background: #ffc46a; border: 2px solid #a85a0c; } .prg-kal-wecker { background: #ffd0c4; }
+
+/* Festplattenputzer */
+.prg-defrag-feld { background: #fff; border: 1px solid #7a979c; } .prg-defrag-b { border-top: 1px solid rgba(255,255,255,.7); border-bottom: 1px solid rgba(0,0,0,.25); background-image: linear-gradient(90deg, rgba(255,255,255,.85) 0 2px, transparent 2px); background-size: 10px 100%; } .prg-defrag-b0 { background-color: #eceadf; } .prg-defrag-b1 { background-color: #d8402e; } .prg-defrag-b2 { background-color: #2f6fc8; } .prg-defrag-b3 { background-color: #2f9a3e; } .prg-defrag-kopf { background: #ffd23a; border: 2px solid #111; }
+
+/* Heft-CD */
+.prg-install-rand { background: linear-gradient(#1c4f9c, #5a2a8a); } .prg-install-gross { color: #fff; font: 700 21px/1 Georgia, serif; justify-content: center; } .prg-install-karte { background: #fff; border: 1px solid #a9a58f; }
+
+/* Taschenrechner */
+.prg-rechner-anzeige { background: #b9d2a6; border: 3px solid; border-color: #6a7a5c #e6f2da #e6f2da #6a7a5c; } .prg-rechner-zahl { font: 700 38px/1 'Courier New', monospace; justify-content: flex-end; color: #16240e; } .prg-rechner-taste.k-button { font-size: 25px; font-weight: 700; } .prg-rechner-op.k-button { background: linear-gradient(#ffd9a0, #eda648); } .prg-rechner-c.k-button { background: linear-gradient(#ff9a84, #d8402e); color: #fff; }
+.prg-rechner-band { background: #fffef6 repeating-linear-gradient(0deg, transparent 0 28px, #ece7d4 28px 29px); border: 1px solid #b9b59f; } .prg-rechner-bandtext { font: 700 15px/1 'Courier New', monospace; justify-content: flex-end; }
+
+/* Vereinsmeister */
+.prg-kegel-bahn { background: #4a3322; } .prg-kegel-holz { background: #e2b877 repeating-linear-gradient(90deg, transparent 0 28px, #c39552 28px 30px); } .prg-kegel-kugel { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #7a94d0, #1c2b52 60%); } .prg-kegel-roll { animation: prg-kegel-rollen1 1s ease-out; } .prg-kegel-roll2 { animation: prg-kegel-rollen2 1s ease-out; }
+@keyframes prg-kegel-rollen1 { from { transform: translateY(0); } 80% { transform: translateY(-300px) scale(.6); } 81% { opacity: 0; } } @keyframes prg-kegel-rollen2 { from { transform: translateY(1px); } 80% { transform: translateY(-301px) scale(.6); } 81% { opacity: 0; } }
+
+/* Ahnenforscher */
+.prg-ahnen-blatt { background: #f4e8c8; border: 1px solid #a98d55; } .prg-ahnen-titel { font: 700 24px/1 Georgia, serif; color: #5a3410; justify-content: center; } .prg-ahnen-karte { background: #fffaea; border: 2px solid #a98d55; border-radius: 6px; } .prg-ahnen-an { background: #ffe0a0; border: 3px solid #a8510c; } .prg-ahnen-weg { background: #d8d0bc; border-style: dashed; } .prg-ahnen-name { font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) { [class*='prg-'], [class*='prg-'] > svg { animation: none !important; } }

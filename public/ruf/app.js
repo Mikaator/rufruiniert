@@ -1,5 +1,5 @@
 // Ruf Ruiniert – Handy-Client
-const APP_VERSION = '2.7'; // muss mit src/version.js übereinstimmen
+const APP_VERSION = '3.0'; // muss mit src/version.js übereinstimmen
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -148,7 +148,7 @@ function startSession(code, name, audience) {
   session = { code: code.toUpperCase(), name, audience };
   store.set('rr-session', JSON.stringify({ ...session, at: Date.now() }));
   store.set('rr-name', name);
-  history.replaceState(null, '', `/?r=${session.code}`);
+  history.replaceState(null, '', `/ruf/?r=${session.code}`);
   app.innerHTML = `<div class="home"><div class="wait"><div class="big">📡</div><h1>Verbinde mit ${esc(session.code)} …</h1></div></div>`;
   connect();
 }
@@ -163,7 +163,7 @@ function leave(clearUrl = true) {
   ws = null;
   $('#netbar').hidden = true;
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-  if (clearUrl) history.replaceState(null, '', '/');
+  if (clearUrl) history.replaceState(null, '', '/ruf/');
   renderHome();
 }
 
@@ -422,7 +422,7 @@ function topbar({ timer = true } = {}) {
     ? `<b>Lobby</b><span>${S.you.isHost ? 'Du bist Host' : S.you.role === 'audience' ? 'Du bist im Publikum' : 'Warte auf den Start'}</span>`
     : S.phase === 'end'
       ? `<b>Endstand</b><span>Spiel vorbei</span>`
-      : `<b>${pf ? `${pf.icon} ${esc(pf.name)}` : ''}</b><span>${S.round === S.totalRounds ? 'Finale – doppelte Punkte' : `Runde ${S.round} von ${S.totalRounds}`}</span>`;
+      : `<b>${pf ? `${pf.icon} ${esc(pf.name)}` : ''}</b><span>${S.round === S.totalRounds ? 'Finale zählt doppelt' : `Runde ${S.round} von ${S.totalRounds}`}</span>`;
   return `<header class="top">
     <button class="code-chip" data-act="share" aria-label="Raumcode ${esc(S.code)} teilen">${esc(S.code)}</button>
     <div class="where">${where}</div>
@@ -495,7 +495,7 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
         <div class="actions"><button class="btn pink" type="button" data-act="join">Beitreten</button></div>
       `}
     </form>
-    <p class="version">Version ${APP_VERSION}</p>
+    <p class="version"><a href="/">Alle Spiele</a><br>Version ${APP_VERSION}</p>
   </div>`;
 
   playDemo();
@@ -529,7 +529,7 @@ function renderHome(prefill = new URLSearchParams(location.search).get('r')) {
   $('[data-act="join"]')?.addEventListener('click', () => joinWith($('#code').value));
   $('#code')?.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
   $('#code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); joinWith(e.target.value); } });
-  $('[data-act="other"]')?.addEventListener('click', () => { history.replaceState(null, '', '/'); renderHome(''); });
+  $('[data-act="other"]')?.addEventListener('click', () => { history.replaceState(null, '', '/ruf/'); renderHome(''); });
 }
 
 // Beispiel auf der Startseite: dieselbe Antwort, immer neuer Zusammenhang
@@ -544,6 +544,9 @@ function playDemo(i = 0) {
   box.innerHTML = `<span class="demo-pf">${icon} ${name}</span><b>${twist}</b>`;
   if (!reduceMotion) demoTimer = setTimeout(() => playDemo(i + 1), 3000);
 }
+
+// Lange Antworten beim Aufdecken kleiner setzen, damit sie ganz auf den Bildschirm passen
+const rawSize = (s) => { const n = (s || '').length; return n > 260 ? 'xl' : n > 140 ? 'l' : n > 70 ? 'm' : ''; };
 
 // ---------- Screens ----------
 const screens = {
@@ -697,7 +700,7 @@ const screens = {
           ${t.options.map((o, i) => `<button class="pg-item" data-photo="${i}" aria-label="Zufallsfoto ${i + 1}"><img src="${esc(o.url)}" alt="" decoding="async" onerror="this.remove()"></button>`).join('')}
           <label class="pg-item pg-upload ${t.uploaded ? 'has' : ''}" id="pgup">
             <input type="file" accept="image/*" id="pfile" hidden>
-            ${t.uploaded ? `<img src="${esc(t.uploaded)}" alt="Dein Foto"><span class="pg-tag">Dein Foto ✓</span>` : '<span class="pg-up-inner"><span class="ico">🖼️</span>Eigenes Foto<small>Klicken, reinziehen oder mit Strg+V einfügen</small></span>'}
+            ${t.uploaded ? `<img src="${esc(t.uploaded)}" alt="Dein Foto"><span class="pg-tag">Dein Foto ✓</span>` : '<span class="pg-up-inner"><span class="ico">🖼️</span>Eigenes Foto<small class="for-pc">Klicken, reinziehen oder mit Strg+V einfügen</small><small class="for-touch">Antippen und auswählen</small></span>'}
           </label>
         </div>
         <div class="actions"><button class="btn" data-act="photo-ok" id="photook" disabled>Foto auswählen</button></div>
@@ -741,26 +744,29 @@ const screens = {
   reveal() {
     const p = S.posts[S.revealIndex];
     const host = S.you.isHost;
+    const suspect = S.suspect?.itemId === p.id;
+    const rx = S.you.role !== 'tv' && !suspect;
     return `${topbar()}<div class="body reveal-wrap">
       <div class="dots">${Array.from({ length: S.total }, (_, i) => `<i class="${i <= S.revealIndex ? 'on' : ''}"></i>`).join('')}</div>
       <div class="reveal" id="reveal">
         <div class="notif" style="--pc:${PF_COLOR[p.platform]}">
           <span class="ni">${S.platform.icon}</span>
-          <div><b>${esc(S.platform.name)}</b><span>${esc(p.victim.name)} hat etwas Neues gepostet</span></div>
+          <div><b>${esc(S.platform.name)}</b><span>Neuer Beitrag von ${esc(p.victim.name)}</span></div>
           <small>jetzt</small>
         </div>
         <div class="stage-a">
           <div class="who">${av(p.victim)}${esc(p.victim.name)} ${p.platform === 'photo' ? 'hat dieses Foto gewählt' : 'hat ehrlich geantwortet'}</div>
-          ${p.platform === 'photo' ? photoHTML(p.photo, 'raw-photo') : `<p class="raw" id="raw"></p>`}
+          ${p.platform === 'photo' ? photoHTML(p.photo, 'raw-photo') : `<p class="raw ${rawSize(p.answer)}" id="raw"></p>`}
         </div>
         <div class="stage-b">${postHTML(p)}</div>
         <div class="reactions" aria-hidden="true"></div>
       </div>
-      ${S.you.role === 'tv' ? '' : S.suspect?.itemId === p.id ? suspectHTML() : `<div class="rx-bar" role="group" aria-label="Reagieren">${S.reactions.map((e) => `<button data-rx="${e}" aria-label="Reaktion ${e}">${e}</button>`).join('')}</div>`}
-      ${host ? `<div class="actions"><div class="host-bar">
+      ${suspect ? suspectHTML() : ''}
+      ${rx || host ? `<div class="actions">${rx ? `<div class="rx-bar" role="group" aria-label="Reagieren">${S.reactions.map((e) => `<button data-rx="${e}" aria-label="Reaktion ${e}">${e}</button>`).join('')}</div>` : ''}
+      ${host ? `<div class="host-bar">
         ${p.censored ? '' : `<button class="btn ghost" data-act="censor" data-id="${esc(p.id)}">Zensieren</button>`}
         <button class="btn" data-act="next">${S.revealIndex + 1 >= S.total ? 'Zur Abstimmung' : 'Nächster Beitrag'}</button>
-      </div></div>` : ''}
+      </div>` : ''}</div>` : ''}
     </div>`;
   },
 
@@ -1732,7 +1738,8 @@ async function renderHighlight(h) {
     const ph = 520;
     if (img) {
       const s = Math.max(cw / img.width, ph / img.height);
-      ctx.drawImage(img, cx + (cw - img.width * s) / 2, y + (ph - img.height * s) / 2, img.width * s, img.height * s);
+      // Nur den passenden Ausschnitt zeichnen, sonst ragt das Foto über Name und Bildunterschrift
+      ctx.drawImage(img, (img.width - cw / s) / 2, (img.height - ph / s) / 2, cw / s, ph / s, cx, y, cw, ph);
     } else { ctx.fillStyle = '#e4e2f3'; ctx.fillRect(cx, y, cw, ph); ctx.font = `120px ${F}`; ctx.fillText('📸', cx + cw / 2 - 60, y + ph / 2 + 40); }
     y += ph + 10;
     ctx.fillStyle = '#17134D'; ctx.font = `800 40px ${F}`;
@@ -1838,25 +1845,37 @@ function confetti() {
   if (reduceMotion) return;
   const c = $('#confetti');
   const ctx = c.getContext('2d');
-  const dpr = devicePixelRatio || 1;
-  c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  // Maße einmal festhalten: innerWidth springt am Handy kurz nach dem Aufbau. Wer dann mit dem neuen
+  // Wert löscht, löscht nur einen Teil der Fläche, und das Konfetti zieht bleibende Farbspuren.
+  const { clientWidth: W, clientHeight: H } = document.documentElement;
+  c.width = W * dpr; c.height = H * dpr;
   ctx.scale(dpr, dpr);
   const colors = ['#FFE14D', '#FF3D7F', '#3DF5C8', '#F5F5FF', '#B98CFF'];
   const bits = Array.from({ length: 140 }, () => ({
-    x: innerWidth / 2 + (Math.random() - .5) * 80, y: innerHeight * .35,
+    x: W / 2 + (Math.random() - .5) * 80, y: H * .35,
     vx: (Math.random() - .5) * 12, vy: -Math.random() * 14 - 4,
     r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
     w: 6 + Math.random() * 6, h: 10 + Math.random() * 8, c: colors[Math.floor(Math.random() * colors.length)],
   }));
-  const start = performance.now() + 2300;
+  // Kurz und hinter dem Inhalt (z-index im CSS): startet mit dem Sieger, nach zwei Sekunden ist alles weg
+  const LEN = 2000;
+  let start = 0, last = 0;
+  const stop = () => { ctx.clearRect(0, 0, W, H); c.width = c.height = 0; c.hidden = true; };
+  c.hidden = false;
   const frame = (now) => {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    start ||= now;
+    const k = Math.min(3, (now - (last || now)) / 16.7); // unabhängig von der Bildrate
+    last = now;
+    const t = now - start;
+    if (t >= LEN || S?.phase !== 'end') return stop();
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalAlpha = Math.min(1, (LEN - t) / 600);
     for (const b of bits) {
-      b.vy += .32; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+      b.vy += .32 * k; b.vx *= .99 ** k; b.x += b.vx * k; b.y += b.vy * k; b.r += b.vr * k;
       ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.r); ctx.fillStyle = b.c; ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); ctx.restore();
     }
-    if (now - start < 4500 && S?.phase === 'end') requestAnimationFrame(frame);
-    else ctx.clearRect(0, 0, innerWidth, innerHeight);
+    requestAnimationFrame(frame);
   };
   setTimeout(() => requestAnimationFrame(frame), 2300);
 }

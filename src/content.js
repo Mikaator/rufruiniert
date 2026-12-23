@@ -172,7 +172,7 @@ export const FALLBACK = {
     social: ['#Zahnarztbesuch', '#MeineSteuererklärung', '#ImFahrstuhlSteckengeblieben', '#BeimElternabend', '#MitDemHundDesNachbarn'],
     news: ['Mann lebt seit neun Jahren unbemerkt in Möbelhaus', 'Studie: Jeder Dritte spricht nachts mit seinem Toaster', 'Ganzes Dorf vergisst gleichzeitig, wie Treppen funktionieren', 'Polizei sucht Unbekannten, der überall Mayo hinterlässt', 'Rentnerin gewinnt Wettessen gegen Braunbär'],
     crowd: ['Ein Schwimmbad nur für Tauben', 'Socken, die nach Lasagne riechen', 'Ein Denkmal für meinen Ex', 'Unterhosen mit eingebautem Navi', 'Ein Musical über Steuerrecht'],
-    checkin: ['Die Waschanlage an der A8', 'Der Mülleimer hinter dem Bahnhof', 'Mein Kinderzimmer bei Mama', 'Die Umkleide im Hallenbad', 'Das Wartezimmer beim Tierarzt'],
+    checkin: ['Die Waschanlage an der A8', 'Der Mülleimer hinter dem Bahnhof', 'Die Toilette im Regionalzug', 'Die Umkleide im Hallenbad', 'Das Wartezimmer beim Tierarzt'],
     job: ['Kaufhausdetektiv in Rente', 'Hochzeitsredner', 'Professioneller Schlafwandler', 'Der Hamster von Familie Müller', 'Dein neuer Zahnarzt'],
     video: ['Mann isst 60 rohe Zwiebeln am Stück', '10 Stunden Staubsaugergeräusche', 'Wie man einen Fisch richtig küsst', 'Ich zeige euch meinen Zehennagel (ASMR)', 'Synchronschwimmen geht komplett schief'],
     classifieds: ['Gebrauchte Zahnbürste, fast neu', 'Omas drittes Gebiss', 'Mein Ex (selbst abholen)', 'Ein Eimer Sand vom Urlaub', 'Halbe Lasagne von gestern'],

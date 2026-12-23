@@ -1,6 +1,7 @@
 // Spiellogik für "Ruf Ruiniert" – läuft im Durable Object, ohne Abhängigkeiten.
 import { VERSION } from './version.js';
 import { PLATFORMS, REGULAR_PLATFORMS, FINAL_PLATFORM, CATEGORIES, DEFAULT_CATEGORIES, ADULT_CATEGORIES, QUESTIONS, PHOTO_CHOICES, randomPhotoUrl, FALLBACK } from './content.js';
+import { CHILDHOOD } from './questions.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
@@ -468,7 +469,9 @@ export class Game {
   // neu und passend, neu und fast passend, schon gehabt und passend, erst dann irgendwas.
   questionPool(need, platform) {
     const cats = this.activeCategories();
-    const all = cats.flatMap((cat) => (QUESTIONS[cat] || []).map((x) => ({ q: x.q, shape: x.shape, cat })));
+    // Spielen 18+-Themen mit, fallen Fragen rund um Kindheit und Schule weg
+    const adult = cats.some((c) => ADULT_CATEGORIES.includes(c));
+    const all = cats.flatMap((cat) => (QUESTIONS[cat] || []).filter((x) => !adult || !CHILDHOOD.test(x.q)).map((x) => ({ q: x.q, shape: x.shape, cat })));
     const { shapes, alt = [] } = PLATFORMS[platform];
     const isFresh = (x) => !this.usedPrompts.has(x.q) && !this.seenBefore.has(x.q);
     const fits = (x) => shapes.includes(x.shape), almost = (x) => alt.includes(x.shape);

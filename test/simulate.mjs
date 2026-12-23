@@ -377,8 +377,8 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
 {
   const { VERSION } = await import('../src/version.js');
   const fs = await import('node:fs');
-  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../public/ruf/app.js', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../public/ruf/index.html', import.meta.url), 'utf8');
   assert.ok(app.includes(`const APP_VERSION = '${VERSION}'`), 'APP_VERSION passt nicht zu src/version.js');
   assert.ok(html.includes(`app.js?v=${VERSION}`) && html.includes(`style.css?v=${VERSION}`), 'Cache-Version in index.html passt nicht');
   console.log(`✓ Version ${VERSION} überall gleich`);
@@ -652,5 +652,24 @@ console.log('✓ alle verpassen die Zeit:', play(4, { timeouts: true }).map((p) 
   assert.ok(!g.settings.categories.some((c) => ['schlafzimmer', 'mitternacht', 'zweideutig'].includes(c)));
   assert.ok(g.settings.categories.length > 0);
   console.log('✓ 18+: nur nach Freischaltung, Familienmodus sperrt sie');
+}
+// Mit 18+-Themen in der Mischung kommen keine Fragen rund um Kindheit und Schule
+{
+  const { REGULAR_PLATFORMS, ADULT_CATEGORIES, QUESTIONS } = await import('../src/content.js');
+  const { CHILDHOOD } = await import('../src/questions.js');
+  for (const cat of ADULT_CATEGORIES) for (const x of QUESTIONS[cat]) assert.ok(!CHILDHOOD.test(x.q) && !/mit 1\d|erstes Mal (Sex|nackt)/i.test(x.q), x.q);
+  const { g } = makeGame(51);
+  ['a', 'b', 'c'].forEach((id) => g.join(id, id));
+  g.updateSettings('a', { categories: ['schule'] });
+  assert.ok(REGULAR_PLATFORMS.some((pf) => g.questionPool(999, pf).some((x) => CHILDHOOD.test(x.q))), 'ohne 18+ bleiben Schulfragen drin');
+  g.updateSettings('a', { adult: true });
+  g.updateSettings('a', { categories: ['schule', 'familie', 'peinlich', 'zweideutig'] });
+  for (const pf of REGULAR_PLATFORMS) {
+    const pool = g.questionPool(999, pf);
+    assert.ok(pool.length >= 8, pf);
+    assert.ok(pool.some((x) => x.cat === 'schule'), `${pf}: Schule & Job bleibt dabei`);
+    for (const x of pool) assert.ok(!CHILDHOOD.test(x.q), x.q);
+  }
+  console.log('✓ 18+: keine Fragen zu Kindheit und Schule in derselben Partie');
 }
 console.log('Alles grün.');
