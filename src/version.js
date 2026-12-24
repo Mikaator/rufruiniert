@@ -1,2 +1,2 @@
 // Bei jeder Änderung hochzählen. Muss mit APP_VERSION in public/app.js übereinstimmen (prüft npm test).
-export const VERSION = '3.2';
+export const VERSION = '3.3';

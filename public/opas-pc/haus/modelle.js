@@ -3,7 +3,8 @@
 import { BufferGeometry, BufferAttribute, Color, Matrix4, Vector3, Euler, Quaternion, CanvasTexture, SRGBColorSpace } from './drei.js';
 import { HINDERNISSE } from './karte.js';
 
-export const zufall = (saat) => { let a = (saat * 2654435761 + 1013904223) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+import { zufall } from './aussehen.js';
+export { zufall };
 const farbSpeicher = new Map(), F0 = new Color();
 export function rgb(hex) { if (Array.isArray(hex)) return hex; let c = farbSpeicher.get(hex); if (!c) { F0.set(hex); c = [F0.r, F0.g, F0.b]; farbSpeicher.set(hex, c); } return c; }
 export const misch = (a, b, t) => { a = rgb(a); b = rgb(b); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };

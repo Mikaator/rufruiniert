@@ -5,8 +5,8 @@ import { haus as baueHaus, atlas, bodenschatten, AO, BEUTE, beuteGeometrie, TELE
 import { Figur, dingeFrei } from './figuren.js';
 
 // Platz, den Kopfzeile, Partyliste und Knöpfe verdecken. haus.rand = {oben,unten,links,rechts} ersetzt das
-const freiraum = (b, h) => (b >= 900 && h > 560 ? { oben: 62, unten: 70, links: 330, rechts: 0 } : h > b ? { oben: 110, unten: 84, links: 0, rechts: 0 } : { oben: 58, unten: 50, links: 0, rechts: 0 });
-const VERDECKT = '.p-top, .haus-liste > *, .haus-tun > *';
+const freiraum = (b, h) => (b >= 900 && h > 560 ? { oben: 62, unten: 70, links: 0, rechts: 0 } : h > b ? { oben: 110, unten: 84, links: 0, rechts: 0 } : { oben: 58, unten: 50, links: 0, rechts: 0 });
+const VERDECKT = '.p-top, .hb-oben > *, .hb-unten > *';
 // Antippbare Körper der Stationen: [x1, x2, y1, y2, z1, z2]
 const KOERPER = {
   pc: [-7.1, -4.95, 0, 1.3, -5.9, -4.75], steckdose: [-4.55, -4.05, 0.1, 0.5, -5.95, -5.85], telefon: [-1, 0, 0, 0.95, 0.1, 0.6], sofa: [-1.95, -0.85, 0, 0.95, -3.7, -1.5], pflanze: [0.15, 0.95, 0, 1.35, -5.9, -5.3],
@@ -84,13 +84,16 @@ export class Haus3D {
   setz(d) {
     let f = this.liste.get(d.id); const gleich = f && ['aussehen', 'art', 'farbe'].every((k) => d[k] === undefined || d[k] === f.d[k]);
     if (f && !gleich) { const alt = f.d; this.entferne(d.id); d = { ...alt, ...d }; f = null; }
-    if (!f) { if (!Array.isArray(d.von)) return; f = new Figur({ weg: [], t: 0, ...d }, this.bunt, this.bunt); this.liste.set(d.id, f); this.sz.add(f.netz); this.schild(f); }
+    if (!f) { if (!Array.isArray(d.von)) return; f = new Figur({ weg: [], t: 0, ...d }, d.art === 'schatten' ? (this.schwarz ||= this.merk(new MeshBasicMaterial({ color: '#17121c' }))) : this.bunt, this.bunt); this.liste.set(d.id, f); this.sz.add(f.netz); this.schild(f); }
     else { const e = { ...d }, a = f.d; if (e.t === a.t && JSON.stringify(e.weg) === JSON.stringify(a.weg) && JSON.stringify(e.von) === JSON.stringify(a.von)) { delete e.weg; delete e.von; delete e.t; } const name = e.name !== undefined && e.name !== a.name; f.daten(e); if (name) this.schild(f); }
   }
   entferne(id) { const f = this.liste.get(id); if (!f) return; f.ende(); f.schild?.e.remove(); f.blase?.e.remove(); this.liste.delete(id); }
   geh({ f, von, weg, t, blick }) { this.liste.get(f)?.geh({ von, weg, t, blick }); }
   figur(d) { if (d && !this.kaputt && !this.zu) this.setz(d); }
   folge(id) { if (this.folgt === (id ?? null)) return; const alt = this.liste.get(this.folgt); if (alt) { alt.lampe = false; alt.trage(); } this.folgt = id ?? null; this.passt = null; }
+  // Ein Zimmer ganz zeigen: [x1, x2, z1, z2]. null = wieder das ganze Haus
+  raum(r) { const k = r ? r.join() : ''; if (k === (this.raumK || '')) return; this.raumK = k; this.zimmer = r || null; this.passt = null; }
+  schnitt() { this.blick = null; } // Kamera springt, statt zu schwenken
   ziel(z) { this.zielt = z ?? null; }
   markiere(liste) {
     for (const z of this.zeichen) z.e.remove(); this.zeichen = []; for (const { s, art } of liste || []) { if (!ORT[s] || !ZEICHEN[art]) continue; const [f, teile] = ZEICHEN[art], e = el('div', { position: 'absolute', left: '0', top: '0', width: '34px', height: '34px', willChange: 'transform' }), k = el('div', { position: 'absolute', inset: '0', borderRadius: '50%', background: f, border: '3px solid #fff', boxSizing: 'border-box', boxShadow: '0 3px 8px rgba(40,20,10,.35)' }), p = el('div', { position: 'absolute', left: '50%', top: '50%', width: '12px', height: '12px', margin: '-6px', background: '#fff', borderRadius: '2px' }); k.append(svg(28, teile)); e.append(p, k); this.schicht.append(e); this.zeichen.push({ s, art, e, p, n: this.zeichen.length }); }
@@ -105,9 +108,18 @@ export class Haus3D {
     if (this.zu) return; this.zu = true; cancelAnimationFrame(this.raf); clearTimeout(this.warte); this.ro?.disconnect(); for (const f of this.aus) f(); this.aus = []; for (const id of [...this.liste.keys()]) this.entferne(id); for (const x of this.fort) x.dispose?.(); this.fort = []; dingeFrei(); this.sonne?.shadow.dispose(); if (this.r && !this.kaputt) { this.r.renderLists.dispose(); this.r.dispose(); this.r.forceContextLoss(); } this.sz?.clear(); this.kasten.remove(); if (this.warStatisch) this.el.style.position = ''; this.onTipp = null;
   }
 
+  // Bild einer Figur von vorn als Data-URL, für Knöpfe und Karten
+  portraet(d) {
+    if (this.kaputt || this.zu || this.verloren) return ''; const k = [d.art, d.aussehen, d.farbe, d.traegt].join('|'); this.bilder ||= new Map(); if (this.bilder.has(k)) return this.bilder.get(k);
+    const n = 176, f = new Figur({ ...d, id: 'bild', von: [0, 0], weg: [], t: 0, blick: 0, tut: null }, this.bunt, this.bunt), sz = new Scene(); sz.background = new Color('#cfe3d6'); const h = new HemisphereLight('#fff6e6', '#b08a6a', 2.3), s = new DirectionalLight('#ffe9c4', 2.2); s.position.set(-2, 4, 5); sz.add(h, s, f.netz); f.tick(0.001, 1, 0, [0, 0], true); f.netz.rotation.y = -0.2;
+    const kam = new PerspectiveCamera(24, 1, 0.5, 20); kam.position.set(0, 1.42 * f.g, 2.9); kam.lookAt(0, 1.27 * f.g, 0); const r = this.r, pv = r.getPixelRatio(), auf = r.shadowMap.enabled; let url = '';
+    try { r.shadowMap.enabled = false; r.setPixelRatio(1); r.setSize(n, n, false); r.render(sz, kam); url = this.cv.toDataURL('image/jpeg', 0.86); } finally { r.setPixelRatio(pv); r.setSize(this.b, this.h, false); r.shadowMap.enabled = auf; f.ende(); }
+    if (this.raf) this.zeichne(0); this.bilder.set(k, url); return url;
+  }
+
   // ---------- Schilder ----------
   schild(f) {
-    f.schild?.e.remove(); const d = f.d, fam = d.art === 'familie', opa = d.art === 'opa', e = el('div', { position: 'absolute', left: '0', top: '0', whiteSpace: 'nowrap', padding: fam || opa ? '3px 8px' : '2px 6px', borderRadius: '9px', font: `${fam || opa ? 700 : 600} ${fam || opa ? 13 : 11.5}px/1.2 ${SCHRIFT}`, color: '#fff', background: fam ? 'rgba(38,28,24,.86)' : opa ? '#a3372b' : 'rgba(38,28,24,.6)', willChange: 'transform', transition: 'opacity .15s' });
+    f.schild?.e.remove(); f.schild = null; if (f.d.art === 'schatten' || !f.d.name) return; const d = f.d, fam = d.art === 'familie', opa = d.art === 'opa', e = el('div', { position: 'absolute', left: '0', top: '0', whiteSpace: 'nowrap', padding: fam || opa ? '3px 8px' : '2px 6px', borderRadius: '9px', font: `${fam || opa ? 700 : 600} ${fam || opa ? 13 : 12}px/1.2 ${SCHRIFT}`, color: '#fff', background: fam ? 'rgba(38,28,24,.86)' : opa ? '#a3372b' : 'rgba(38,28,24,.6)', willChange: 'transform', transition: 'opacity .15s' });
     if (fam) { e.append(el('span', { display: 'inline-block', width: '9px', height: '9px', borderRadius: '50%', background: d.farbe || '#fff', marginRight: '5px', boxShadow: '0 0 0 1.5px #fff' })); } e.append(document.createTextNode(String(d.name ?? ''))); this.schicht.append(e); f.schild = { e, b: 0 };
   }
   tafeln() { // Lage der Bedienfelder über dem Bild, alle halbe Sekunde neu gemessen
@@ -123,7 +135,7 @@ export class Haus3D {
     for (const z of this.zeichen) { const [mx, my, mz] = ORT[z.s], wipp = this.ruhig ? 0 : Math.sin(this.t * 3 + z.n) * 3; let [x, y] = this.punkt(mx, my + 0.12, mz); y -= 26 - wipp; let l = 24 + R.links, r = this.b - 24 - R.rechts, o = 24 + R.oben, u = this.h - 24 - R.unten, cx = Math.max(l, Math.min(r, x)), cy = Math.max(o, Math.min(u, y)), drin = Math.abs(cx - x) < 1 && Math.abs(cy - y) < 1, seit = cx === l || cx === r, w = drin ? Math.PI / 2 : Math.atan2(y - cy, x - cx), g = drin ? (this.folgt ? 1 : 0.72) : 0.74; if (!drin) for (let v = 0; v < 12 && amRand.some((q) => Math.hypot(q[0] - cx, q[1] - cy) < 29); v++) { if (seit) cy = cy + 30 > u ? o + (v * 7) : cy + 30; else cx = cx + 30 > r ? l + (v * 7) : cx + 30; } if (!drin) amRand.push([cx, cy]); belegt.push([cx - 15, cy - 15, cx + 15, cy + 15]); z.px = cx; z.py = cy; z.drin = drin; z.e.style.transform = `translate(${(cx - 17).toFixed(1)}px,${(cy - 17).toFixed(1)}px) scale(${g})`; z.p.style.transform = `translate(${(Math.cos(w) * 16).toFixed(1)}px,${(Math.sin(w) * 16).toFixed(1)}px) rotate(${(w * 180 / Math.PI + 45).toFixed(0)}deg)`; z.e.style.opacity = drin ? '1' : '.88'; }
     // Erst Sprechblasen, dann Namen: eigene Figur, Familie, Opa, Gäste
     for (const o of f) { const s = o.q.blase; if (!s) continue; if (this.t > s.bis) { s.e.remove(); o.q.blase = null; continue; } if (!s.b) { s.b = s.e.offsetWidth; s.h = s.e.offsetHeight; } if (o.x < -40 || o.x > this.b + 40 || o.y < -20 || o.y > this.h + 60) { weg(s); continue; } const p = raus(Math.max(8, Math.min(this.b - s.b - 8, o.x - s.b / 2)), Math.max(8, o.y - s.h - 28), s.b, s.h); if (!p) { weg(s); continue; } const x = p[0], ny = lege(s, x, p[1], 30, true), e = raus(x, Math.max(4, ny), s.b, s.h) || p; zeig(s, x, e[1]); s.z.style.left = `${Math.max(14, Math.min(s.b - 14, o.x - x)).toFixed(0)}px`; }
-    for (const o of f) { const s = o.q.schild, gast = o.q.d.art === 'gast'; if (!s) continue; if (!s.b) { s.b = s.e.offsetWidth; s.h = s.e.offsetHeight; } if (o.x < -30 || o.x > this.b + 30 || o.y < 4 || o.y > this.h + 40 || (gast && pm < 36)) { weg(s); continue; } const p = raus(Math.max(3, Math.min(this.b - s.b - 3, o.x - s.b / 2)), o.y - s.h, s.b, s.h), ny = p ? lege(s, p[0], p[1], gast ? 2 : 9, o.q.d.id === this.folgt) : false; if (ny === false) weg(s); else zeig(s, p[0], ny); }
+    for (const o of f) { const s = o.q.schild, gast = o.q.d.art === 'gast'; if (!s) continue; if (!s.b) { s.b = s.e.offsetWidth; s.h = s.e.offsetHeight; } if (o.x < -30 || o.x > this.b + 30 || o.y < 4 || o.y > this.h + 40 || (gast && pm < (this.zimmer ? 20 : 36))) { weg(s); continue; } const p = raus(Math.max(3, Math.min(this.b - s.b - 3, o.x - s.b / 2)), o.y - s.h, s.b, s.h), ny = p ? lege(s, p[0], p[1], gast ? 2 : 9, o.q.d.id === this.folgt) : false; if (ny === false) weg(s); else zeig(s, p[0], ny); }
     if (this.ring) { const [x, y] = this.punkt(TELEFON[0], 1.15, TELEFON[2]), b = this.ring.offsetWidth || 80, wa = this.ruhig ? 0 : Math.sin(this.t * 45) * 4; this.ring.style.transform = `translate(${Math.max(6 + R.links, Math.min(this.b - b - 6 - R.rechts, x - 10)).toFixed(1)}px,${Math.max(6 + R.oben, Math.min(this.h - 34 - R.unten, y - 26)).toFixed(1)}px) rotate(${wa.toFixed(1)}deg)`; }
   }
 
@@ -146,7 +158,7 @@ export class Haus3D {
   kamera(dt) {
     const f = this.folgt && this.liste.get(this.folgt), k = this.kam, tan = Math.tan(k.fov * Math.PI / 360), hoch = this.b < this.h, R = this.R; let x, z, y, D, w;
     if (f) { w = (hoch ? 50 : 47) * Math.PI / 180; D = Math.max((hoch ? 6.1 : 9) / (2 * tan * k.aspect), (this.h < 520 ? 7.6 : hoch ? 0 : 9.2) / (2 * tan)); const hb = D * tan * k.aspect * (this.b - R.links - R.rechts) / this.b, klemm = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)); x = klemm(f.x, (hoch ? -8.7 : -9.1) + hb, 13.2 - hb); if (Math.abs(f.x - x) > hb * 0.72) x = f.x - Math.sign(f.x - x) * hb * 0.72; z = klemm(f.zz, hoch ? -2.5 : -3.2, hoch ? 4.6 : 4.4); y = 0.75; }
-    else { w = (hoch ? 58 : 52) * Math.PI / 180; x = 2.05; y = 0.4; z = hoch ? 0.5 : 0.35; if (!this.passt) { let a = 10, b = 170; const t = (d) => { k.position.set(x, y + Math.sin(w) * d, z + Math.cos(w) * d); k.lookAt(x, y, z); k.updateMatrixWorld(); for (const X of [-8.4, 12.8]) for (const Y of [0, 2.3]) for (const Z of [-6.1, 7.15]) { const [p, q] = this.punkt(X, Y > 1 && Z > 0 ? 0.6 : Y, Z); if (p < R.links + 8 || p > this.b - R.rechts - 8 || q < R.oben + 8 || q > this.h - R.unten - 8) return false; } return true; }; for (let i = 0; i < 16; i++) { const m = (a + b) / 2; if (t(m)) b = m; else a = m; } this.passt = b; } D = this.passt; }
+    else { w = (hoch ? 58 : 52) * Math.PI / 180; const Z = this.zimmer, XX = Z ? [Z[0], Z[1]] : [-8.4, 12.8], ZZ = Z ? [Z[2], Z[3]] : [-6.1, 7.15]; x = Z ? (XX[0] + XX[1]) / 2 : 2.05; y = 0.4; z = Z ? (ZZ[0] + ZZ[1]) / 2 : hoch ? 0.5 : 0.35; if (!this.passt) { let a = Z ? 5 : 10, b = 170; const t = (d) => { k.position.set(x, y + Math.sin(w) * d, z + Math.cos(w) * d); k.lookAt(x, y, z); k.updateMatrixWorld(); for (const X of XX) for (const Y of [0, 2.3]) for (const T of ZZ) { const [p, q] = this.punkt(X, Y > 1 && T > 0 ? 0.6 : Y, T); if (p < R.links + 8 || p > this.b - R.rechts - 8 || q < R.oben + 8 || q > this.h - R.unten - 8) return false; } return true; }; for (let i = 0; i < 16; i++) { const m = (a + b) / 2; if (t(m)) b = m; else a = m; } this.passt = b; } D = this.passt; }
     const b = this.blick, q = !b || this.ruhig ? 1 : 1 - Math.exp(-dt * (this.wechsel > 0 ? 3 : 5)); if (!b) this.blick = [x, y, z, D, w]; else { const s = this.ruhig ? [x, y, z, D, w] : null; [x, y, z, D, w].forEach((v, i) => { b[i] = s ? s[i] : mix(b[i], v, q); }); }
     const c = this.blick; k.position.set(c[0], c[1] + Math.sin(c[4]) * c[3], c[2] + Math.cos(c[4]) * c[3]); k.lookAt(c[0], c[1], c[2]); k.far = c[3] + 60; k.near = Math.max(1, c[3] * 0.35); k.updateProjectionMatrix(); k.updateMatrixWorld(); this.sz.fog.near = c[3] + 9; this.sz.fog.far = c[3] + 34; this.pxm = this.h / (2 * tan * c[3]);
     // Loch in den Wänden vor der verfolgten Figur

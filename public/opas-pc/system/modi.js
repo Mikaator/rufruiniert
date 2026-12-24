@@ -45,16 +45,16 @@ export const ANRUF = {
 export const tageFuer = (leute, durch = 1) => Math.max(1, Math.ceil(leute / Math.max(1, Math.floor(leute / 2)))) * durch;
 
 // ---------- Alle Spiele rund um Opas PC ----------
-// MODI oben sind die Spiele mit der gemeinsamen Maus, SPIELE haben eigene Regeln (anruf.js, haus.js).
+// MODI oben sind die Spiele mit der gemeinsamen Maus, SPIELE haben eigene Regeln (anruf.js, kuchen.js, genuschelt.js).
 export const SPIELE = {
   anruf: { name: 'Betrüger am Telefon', satz: 'Jeder kommt mal an den Hörer.', min: 2, raten: null },
-  haus: { name: 'Betrüger gegen Familie', satz: 'Unter den Gästen sind verkleidete Betrüger. Die Familie muss sie finden.', min: 2, raten: null },
-  hauskoop: { name: 'Alle gegen den Computer', satz: 'Ihr seid alle Familie. Die Betrüger spielt der Computer.', min: 1, raten: null },
+  haus: { name: 'Opa hat genuschelt', satz: 'Einer von euch ist der Betrüger. Er versteht Opa nie und muss abgucken, wohin die anderen gehen. Am besten ab vier Leuten.', min: 1, raten: null },
+  hauskoop: { name: 'Ab zum Kuchen!', satz: 'Alle zusammen gegen den Computer. Schickt die Unschuldigen zum Kuchen, bis nur noch der Dieb übrig ist. Geht auch allein.', min: 1, raten: null },
 };
 export const ALLE_MODI = { ...SPIELE, ...MODI };
 export const GRUPPEN = {
   telefon: { name: 'Betrüger am Telefon', satz: 'Die einen rufen an und lügen, die anderen sitzen als Senioren am eigenen PC. Zwei Bitten sind harmlos, eine ist die Falle.', leute: '2 bis 8', modi: ['anruf'] },
-  haus: { name: 'Opas Geburtstag in 3D', satz: 'Ein Haus voller Gäste, und ein paar davon räumen heimlich die Bude leer.', leute: '1 bis 8', modi: ['haus', 'hauskoop'] },
+  haus: { name: 'Opas Geburtstag in 3D', satz: 'Opas Haus ist voller Gäste, und einer davon ist ein Betrüger. Findet ihn.', leute: '1 bis 8', modi: ['hauskoop', 'haus'] },
   maus: { name: 'Eine Maus für alle', satz: 'Alle ziehen am selben Mauszeiger, und jeder will etwas anderes. Chaos garantiert.', leute: '1 bis 8', modi: Object.keys(MODI) },
 };
 export const gruppeVon = (modus) => Object.keys(GRUPPEN).find((k) => GRUPPEN[k].modi.includes(modus));

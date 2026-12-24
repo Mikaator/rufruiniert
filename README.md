@@ -6,7 +6,7 @@ Eine Webseite mit drei Partyspielen für Handy und PC. Auf der Startseite wählt
 |---|---|---|
 | Ruf Ruiniert | `/ruf/` | Ehrliche Antworten landen in peinlichen Zusammenhängen. |
 | Autokorrektur | `/autokorrektur/` | Im Gruppenchat ist heimlich eins deiner Wörter verflucht. Alle sehen das falsche, nur du nicht. |
-| Opas PC | `/opas-pc/` | Betrüger am Telefon, falsche Gäste auf Opas Geburtstag in 3D oder alle an einer Maus. |
+| Opas PC | `/opas-pc/` | Betrüger am Telefon, ein Dieb auf Opas Geburtstag in 3D oder alle an einer Maus. |
 
 Alle Spiele haben Lobby mit QR-Code, eine TV-Ansicht und Wiederverbinden nach einem Abbruch.
 
@@ -23,10 +23,10 @@ Die Gruppe plant im Chat etwas Alltägliches. Der Server ersetzt verfluchte Wör
 Drei Spiele in einem, wählbar in der Lobby. Alle benutzen denselben nachgebauten Computer von 2002 mit eigenem Betriebssystem und 22 bedienbaren Programmen.
 
 - **Betrüger am Telefon (2 bis 8 Leute):** Der Senior sitzt an seinem eigenen PC, der Anrufer sieht ihn live und redet. Von drei Bitten sind zwei harmlos und eine ist die Falle. Der Senior kann nachfragen, die echte Firma anrufen, die Maus hergeben oder auflegen. Danach werden die Rollen getauscht.
-- **Opas Geburtstag in 3D (1 bis 8 Leute):** Ein Haus voller Gäste, darunter verkleidete Betrüger. Die Familie erledigt die Partyliste, fragt Gäste aus und wirft Betrüger raus. Wer etwas anderes sagt als die Gästeliste, ist ein Betrüger. Die Betrüger tragen heimlich Opas Sachen zum Lieferwagen. Es gibt „Betrüger gegen Familie“ und „Alle gegen den Computer“, das geht auch allein. Regeln und Schnittstelle: `docs/opas-geburtstag.md`.
+- **Opas Geburtstag in 3D (1 bis 8 Leute):** Zwei Spiele im selben Haus. **Ab zum Kuchen!** (alle gegen den Computer, auch allein): Opa sagt, was der Dieb anhatte, alle anderen dürfen zum Kuchen, und von den letzten drei lügt einer. **Opa hat genuschelt** (am besten ab vier): Opa flüstert allen einen Ort zu, nur der Betrüger hört „Mmpf“ und muss abgucken, wohin die anderen gehen. Regeln und Zahlen in `docs/opas-geburtstag.md`.
 - **Eine Maus für alle (1 bis 8 Leute):** Alle ziehen am selben Mauszeiger. Bleibt er kurz auf etwas stehen, wird geklickt. Mit dem Ruck lenkt ihn einer bis zu zwölf Sekunden allein, die anderen ziehen mit oder halten dagegen. Spielarten: Jeder gegen jeden, Enkel gegen Halunken, Der Maulwurf, Opa kommt rein, Alle zusammen, Wackelkontakt und Freies Spiel.
-- **Steuerung in 3D:** Ziele antippen, die Figur läuft selbst. Am PC gehen auch WASD oder Pfeiltasten und E für den ersten Knopf.
-- **Code:** Server in `src/opas-pc/` (`game.js` gemeinsame Maus, `anruf.js` Telefon, `haus.js` Geburtstag). Betriebssystem in `public/opas-pc/os.js` und `system/`, Programme in `programs/`, 3D-Ansicht in `haus/`. Wie man ein Programm ergänzt, steht in `docs/opas-pc-programme.md`.
+- **Steuerung in 3D:** Große Knöpfe unten, oder Gäste und Orte direkt antippen. Die Figur läuft selbst.
+- **Code:** Server in `src/opas-pc/` (`game.js` gemeinsame Maus, `anruf.js` Telefon, `buehne.js` 3D-Haus, `kuchen.js` und `genuschelt.js` die Spiele darin). Betriebssystem in `public/opas-pc/os.js` und `system/`, Programme in `programs/`, 3D-Ansicht in `haus/`. Wie man ein Programm ergänzt, steht in `docs/opas-pc-programme.md`.
 
 ## Ruf Ruiniert
 
